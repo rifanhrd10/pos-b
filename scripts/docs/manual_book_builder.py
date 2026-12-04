@@ -11,8 +11,9 @@ from docx.oxml.ns import qn
 from docx.shared import Inches, Pt, RGBColor
 
 
-ROOT = Path("/Users/rifan/APPS SYSTEM/pos-b")
-OUT = ROOT / "Bayaro_POS_Manual_Book.docx"
+ROOT = Path(__file__).resolve().parents[2]
+SCREENSHOTS = ROOT / "docs/assets/screenshots"
+OUT = ROOT / "docs/manual/Bayaro_POS_Manual_Book.docx"
 
 NAVY = "0A1F54"
 BLUE = "135FEF"
@@ -223,11 +224,11 @@ def add_table(doc, headers, rows, widths):
 
 
 def add_screenshot(doc, filename, caption, width=6.35, crop_height=930):
-    path = ROOT / filename
+    path = SCREENSHOTS / filename
     if not path.exists():
         return
     image_path = path
-    temp_path = ROOT / (".manual-crop-" + path.name)
+    temp_path = OUT.parent / (".manual-crop-" + path.name)
     with Image.open(path) as im:
         if im.height > crop_height:
             crop = im.crop((0, 0, im.width, crop_height))

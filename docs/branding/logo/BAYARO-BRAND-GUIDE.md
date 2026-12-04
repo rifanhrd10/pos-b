@@ -66,7 +66,7 @@ BAYARO adalah brand POS yang terasa cepat, muda, dan tepercaya. Arah visualnya m
 
 ## File Aset
 
-- `assets/logo/bayaro-logo-premium-blue.png`
-- `assets/logo/bayaro-app-icon-blue.png`
-- `assets/logo/bayaro-logo-transparent.png`
-- `assets/logo/icon-set/`
+- `docs/branding/logo/bayaro-logo-premium-blue.png`
+- `docs/branding/logo/bayaro-app-icon-blue.png`
+- `docs/branding/logo/bayaro-logo-transparent.png`
+- `docs/branding/logo/icon-set/`
