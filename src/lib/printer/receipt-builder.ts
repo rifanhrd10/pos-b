@@ -10,7 +10,17 @@ export interface ReceiptData {
   header1?: string
   header2?: string
   header3?: string
+  footer?: string
   thankYou?: string
+  showLogo?: boolean
+  showAddress?: boolean
+  showPhone?: boolean
+  showKasir?: boolean
+  logoRaster?: {
+    bytesPerRow: number
+    height: number
+    data: Uint8Array
+  } | null
   // Order info
   orderNumber: string
   createdAt: Date
@@ -82,7 +92,28 @@ function formatDate(d: Date): string {
 }
 
 function truncate(str: string, max: number): string {
-  return str.length > max ? str.slice(0, max - 1) + '…' : str
+  if (str.length <= max) return str
+  if (max <= 3) return str.slice(0, max)
+  return str.slice(0, max - 3) + '...'
+}
+
+function wrapLines(str: string, max: number): string[] {
+  const words = str.trim().split(/\s+/).filter(Boolean)
+  if (words.length === 0) return []
+  const lines: string[] = []
+  let current = ''
+  for (const word of words) {
+    if (!current) {
+      current = word.length > max ? word.slice(0, max) : word
+    } else if (current.length + 1 + word.length <= max) {
+      current += ' ' + word
+    } else {
+      lines.push(current)
+      current = word.length > max ? word.slice(0, max) : word
+    }
+  }
+  if (current) lines.push(current)
+  return lines
 }
 
 export function buildReceipt(data: ReceiptData, paperWidth: PaperWidth = 58): Uint8Array {
@@ -91,20 +122,36 @@ export function buildReceipt(data: ReceiptData, paperWidth: PaperWidth = 58): Ui
 
   enc.initialize()
 
-  // --- Header ---
+  // --- Header (matches Admin Panel > Template Struk) ---
+  const titleLine = data.header1 || data.businessName
+  const showAddress = data.showAddress !== false
+  const showPhone = data.showPhone !== false
+  const showKasir = data.showKasir !== false
+  const addressLine = showAddress ? (data.header2 || data.address) : undefined
+  const phoneLine = showPhone ? data.phone : undefined
+
   enc.align('center')
+  if (data.showLogo !== false && data.logoRaster) {
+    enc.rasterImage(data.logoRaster.bytesPerRow, data.logoRaster.height, data.logoRaster.data)
+  }
   enc.bold(true)
   enc.fontSize('double')
-  enc.text(truncate(data.businessName, w)).newline()
+  for (const line of wrapLines(titleLine, Math.max(12, Math.floor(w / 2)))) {
+    enc.text(line).newline()
+  }
   enc.fontSize('normal')
   enc.bold(false)
 
-  if (data.outletName) enc.text(data.outletName).newline()
-  if (data.address) enc.text(truncate(data.address, w)).newline()
-  if (data.phone) enc.text(data.phone).newline()
-  if (data.header1) enc.text(truncate(data.header1, w)).newline()
-  if (data.header2) enc.text(truncate(data.header2, w)).newline()
-  if (data.header3) enc.text(truncate(data.header3, w)).newline()
+  if (data.outletName && data.outletName !== titleLine) {
+    for (const line of wrapLines(data.outletName, w)) enc.text(line).newline()
+  }
+  if (addressLine) {
+    for (const line of wrapLines(addressLine, w)) enc.text(line).newline()
+  }
+  if (phoneLine) enc.text(truncate(phoneLine, w)).newline()
+  if (data.header3) {
+    for (const line of wrapLines(data.header3, w)) enc.text(line).newline()
+  }
 
   enc.align('left')
   enc.line('-', w)
@@ -112,7 +159,7 @@ export function buildReceipt(data: ReceiptData, paperWidth: PaperWidth = 58): Ui
   // --- Order info ---
   enc.row('Order', data.orderNumber, w)
   enc.row('Tanggal', formatDate(data.createdAt), w)
-  enc.row('Kasir', data.cashierName, w)
+  if (showKasir) enc.row('Kasir', data.cashierName, w)
   enc.row(
     'Tipe',
     data.orderType === 'DINE_IN' ? 'Makan di Tempat' : 'Bawa Pulang',
@@ -127,8 +174,9 @@ export function buildReceipt(data: ReceiptData, paperWidth: PaperWidth = 58): Ui
     const nameStr = item.variantName
       ? `${item.name} (${item.variantName})`
       : item.name
-    // Item name (truncated to available width)
-    enc.text(truncate(nameStr, w)).newline()
+    for (const line of wrapLines(nameStr, w)) {
+      enc.text(line).newline()
+    }
 
     // Toppings
     if (item.toppings && item.toppings.length > 0) {
@@ -192,7 +240,10 @@ export function buildReceipt(data: ReceiptData, paperWidth: PaperWidth = 58): Ui
   // --- Footer ---
   enc.align('center')
   const thanks = data.thankYou ?? 'Terima kasih atas kunjungan Anda!'
-  enc.text(thanks).newline()
+  for (const line of wrapLines(thanks, w)) enc.text(line).newline()
+  if (data.footer) {
+    for (const line of wrapLines(data.footer, w)) enc.text(line).newline()
+  }
   enc.align('left')
 
   enc.feed(5)  // Extra feed lines untuk Bluetooth printer

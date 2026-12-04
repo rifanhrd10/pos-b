@@ -82,6 +82,8 @@ interface PosClientProps {
   businessName: string;
   businessAddress?: string | null;
   businessPhone?: string | null;
+  businessLogo?: string | null;
+  autoPrintReceipt?: boolean;
   employeeId: string;
   outletId: string;
   businessId: string;
@@ -138,6 +140,8 @@ export function PosClient({
   businessName,
   businessAddress,
   businessPhone,
+  businessLogo,
+  autoPrintReceipt = false,
   employeeId,
   outletId,
   businessId,
@@ -903,13 +907,19 @@ export function PosClient({
 
       {showReceiptModal && currentOrder && lastPayment && (
         <ReceiptModal
-          order={currentOrder}
+          order={{
+            ...currentOrder,
+            taxRate: businessTaxRate,
+            serviceRate: businessServiceRate,
+          }}
           payment={lastPayment}
           businessName={businessName}
           businessAddress={businessAddress}
           businessPhone={businessPhone}
+          businessLogo={businessLogo}
           kasirName={kasirName}
           receiptSettings={receiptSettings ?? undefined}
+          autoPrint={autoPrintReceipt}
           onClose={handleReceiptClose}
         />
       )}
@@ -921,6 +931,7 @@ export function PosClient({
           businessName={reprintBundle.businessName}
           businessAddress={reprintBundle.businessAddress}
           businessPhone={reprintBundle.businessPhone}
+          businessLogo={reprintBundle.businessLogo}
           kasirName={reprintBundle.kasirName}
           receiptSettings={reprintBundle.receiptSettings}
           onClose={() => setReprintBundle(null)}
