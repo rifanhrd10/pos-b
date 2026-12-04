@@ -11,6 +11,7 @@ interface ShiftModalProps {
   businessId: string;
   sessionId?: string;
   summary?: ShiftSummary;
+  todayExpenseTotal?: number;
   onSuccess: (sessionId?: string) => void;
   onCancel?: () => void;
 }
@@ -35,6 +36,7 @@ export function ShiftModal({
   businessId,
   sessionId,
   summary,
+  todayExpenseTotal = 0,
   onSuccess,
   onCancel,
 }: ShiftModalProps) {
@@ -245,7 +247,7 @@ export function ShiftModal({
             /* ═══ CLOSE SHIFT — INPUT ═══ */
             <div className="space-y-4">
               {summary && (
-                <div className="grid grid-cols-2 gap-3.5 bg-slate-50 p-4 rounded-xl border border-slate-100 text-sm">
+                <div className="grid grid-cols-3 gap-3 bg-slate-50 p-4 rounded-xl border border-slate-100 text-sm">
                   <div className="space-y-1">
                     <span className="text-xs text-slate-400 block">Total Transaksi</span>
                     <span className="font-semibold text-slate-800">{summary.totalOrders} Transaksi</span>
@@ -253,6 +255,10 @@ export function ShiftModal({
                   <div className="space-y-1">
                     <span className="text-xs text-slate-400 block">Omset Shift</span>
                     <span className="font-bold text-blue-600 font-mono">{formatCurrency(summary.totalRevenue)}</span>
+                  </div>
+                  <div className="space-y-1">
+                    <span className="text-xs text-slate-400 block">Pengeluaran Hari Ini</span>
+                    <span className="font-bold text-amber-600 font-mono">{formatCurrency(todayExpenseTotal)}</span>
                   </div>
                 </div>
               )}
