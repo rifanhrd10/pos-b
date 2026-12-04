@@ -6,6 +6,7 @@ import {
   updatePaymentMethod,
   togglePaymentMethod,
 } from "@/actions/settings";
+import { DropifyUpload } from "@/components/shared/dropify-upload";
 
 // Prisma types from schema
 type PaymentMethodType = "CASH" | "QRIS_STATIC" | "QRIS_DYNAMIC" | "BANK_TRANSFER" | "EWALLET";
@@ -159,6 +160,7 @@ function CashSection({ method }: { method: PaymentMethod | undefined }) {
 
 function QrisStaticSection({ method }: { method: PaymentMethod | undefined }) {
   const [isPending, startTransition] = useTransition();
+  const [isUploading, setIsUploading] = useState(false);
   const [isEnabled, setIsEnabled] = useState(method?.isEnabled ?? false);
   const [qrisImage, setQrisImage] = useState(method?.qrisImage ?? "");
   const [qrisNote, setQrisNote] = useState(
@@ -187,21 +189,28 @@ function QrisStaticSection({ method }: { method: PaymentMethod | undefined }) {
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    startTransition(async () => {
-      const data = {
-        type: "QRIS_STATIC" as const,
-        name: "QRIS Statis",
-        isEnabled,
-        sortOrder: 1,
-        qrisImage: qrisImage || undefined,
-        qrisNote: qrisNote || undefined,
-      };
+    if (isUploading) return;
 
+    startTransition(async () => {
       let res: { success: boolean; error?: string };
       if (method) {
-        res = await updatePaymentMethod(method.id, data);
+        res = await updatePaymentMethod(method.id, {
+          type: "QRIS_STATIC" as const,
+          name: "QRIS Statis",
+          isEnabled,
+          sortOrder: 1,
+          qrisImage: qrisImage || null,
+          qrisNote: qrisNote || null,
+        });
       } else {
-        res = await createPaymentMethod(data);
+        res = await createPaymentMethod({
+          type: "QRIS_STATIC" as const,
+          name: "QRIS Statis",
+          isEnabled,
+          sortOrder: 1,
+          qrisImage: qrisImage || undefined,
+          qrisNote: qrisNote || undefined,
+        });
       }
 
       if (res.success) {
@@ -235,27 +244,16 @@ function QrisStaticSection({ method }: { method: PaymentMethod | undefined }) {
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-4">
-        <Field label="URL Gambar QR Code">
-          <input
-            type="text"
+        <Field label="Gambar QR Code">
+          <DropifyUpload
             value={qrisImage}
-            onChange={(e) => setQrisImage(e.target.value)}
-            placeholder="https://... atau path gambar QR"
-            className={inputClass()}
+            onChange={setQrisImage}
+            onUploadingChange={setIsUploading}
+            disabled={isPending}
+            label="Seret & lepas gambar QR Code di sini, atau klik untuk upload"
+            hint="Format JPG, PNG, atau WEBP (maks. 5MB)"
+            previewAlt="QR Code QRIS Statis"
           />
-          {qrisImage && (
-            <div className="mt-2 rounded-xl border border-slate-200 p-2 inline-block">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={qrisImage}
-                alt="QR Code preview"
-                className="max-h-40 max-w-40 object-contain"
-                onError={(e) => {
-                  (e.target as HTMLImageElement).style.display = "none";
-                }}
-              />
-            </div>
-          )}
         </Field>
 
         <Field label="Catatan untuk kasir">
@@ -277,10 +275,10 @@ function QrisStaticSection({ method }: { method: PaymentMethod | undefined }) {
 
         <button
           type="submit"
-          disabled={isPending}
+          disabled={isPending || isUploading}
           className="h-10 rounded-xl bg-indigo-600 px-5 text-sm font-medium text-white transition-colors hover:bg-indigo-700 disabled:opacity-50"
         >
-          {isPending ? "Menyimpan..." : "Simpan"}
+          {isPending ? "Menyimpan..." : isUploading ? "Mengunggah gambar..." : "Simpan"}
         </button>
       </form>
     </div>
