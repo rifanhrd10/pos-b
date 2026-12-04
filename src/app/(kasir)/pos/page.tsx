@@ -3,11 +3,14 @@ import {
   getActiveSession,
   getTables,
   getTableStatuses,
+  getHeldOrders,
   getPosProducts,
   getPosCategories,
   getPaymentMethods,
 } from "@/actions/kasir";
+import { jakartaDayRange, queryDailyExpenses } from "@/lib/expenses";
 import { resolveKasirSessionContext } from "@/lib/kasir-context";
+import { jakartaDateKey } from "@/lib/mobile-shift";
 import { prisma } from "@/lib/prisma";
 import { PosClient } from "./pos-client";
 
@@ -59,27 +62,61 @@ export default async function PosPage() {
   const businessTaxRate = business?.taxRate ?? 0;
   const businessServiceRate = business?.serviceRate ?? 0;
 
-  const [tables, tableStatuses, products, categories, paymentMethods, businessSettings] = await Promise.all([
-    getTables(outletId),
-    getTableStatuses(outletId),
-    getPosProducts(outlet.businessId),
-    getPosCategories(outlet.businessId),
-    getPaymentMethods(outlet.businessId),
-    prisma.businessSettings.findUnique({
-      where: { businessId: outlet.businessId },
-      select: {
-        receiptHeader1: true,
-        receiptHeader2: true,
-        receiptHeader3: true,
-        receiptFooter: true,
-        receiptShowLogo: true,
-        receiptShowAddress: true,
-        receiptShowPhone: true,
-        receiptShowKasir: true,
-        receiptThankYou: true,
-      },
-    }),
-  ]);
+  const todayKey = jakartaDateKey(new Date());
+  const { start: expenseStart, end: expenseEnd } = jakartaDayRange(todayKey);
+
+  const [tables, tableStatuses, heldOrders, products, categories, rawPaymentMethods, businessSettings, expensesResult] =
+    await Promise.all([
+      getTables(outletId),
+      getTableStatuses(outletId),
+      getHeldOrders(outletId),
+      getPosProducts(outlet.businessId, outletId),
+      getPosCategories(outlet.businessId),
+      getPaymentMethods(outlet.businessId),
+      prisma.businessSettings.findUnique({
+        where: { businessId: outlet.businessId },
+        select: {
+          receiptHeader1: true,
+          receiptHeader2: true,
+          receiptHeader3: true,
+          receiptFooter: true,
+          receiptShowLogo: true,
+          receiptShowAddress: true,
+          receiptShowPhone: true,
+          receiptShowKasir: true,
+          receiptThankYou: true,
+        },
+      }),
+      queryDailyExpenses({
+        businessId: outlet.businessId,
+        outletId,
+        startDate: expenseStart,
+        endDate: expenseEnd,
+        limit: 100,
+      }),
+    ]);
+
+  const paymentMethods = rawPaymentMethods.map((m) => ({
+    id: m.id,
+    type: m.type,
+    name: m.name,
+    qrisImage: m.qrisImage,
+    qrisNote: m.qrisNote,
+    isDynamicGateway: Boolean(m.apiKey && m.provider && m.provider !== "CUSTOM"),
+  }));
+
+  const initialExpenses = expensesResult.items.map((item) => ({
+    id: item.id,
+    outletId: item.outletId,
+    outletName: item.outlet?.name ?? null,
+    employeeName: item.employee?.name ?? item.createdBy?.name ?? null,
+    description: item.description,
+    amount: item.amount,
+    receiptUrl: item.receiptUrl,
+    dateKey: jakartaDateKey(item.expenseDate),
+    expenseDateIso: item.expenseDate.toISOString(),
+  }));
+  const initialExpenseTotal = expensesResult.items.reduce((sum, item) => sum + item.amount, 0);
 
   const receiptSettings = businessSettings ? {
     header1: businessSettings.receiptHeader1,
@@ -107,12 +144,16 @@ export default async function PosPage() {
       activeSession={activeSession}
       tables={tables}
       tableStatuses={tableStatuses}
+      initialHeldOrders={heldOrders}
       products={products}
       categories={categories}
       businessTaxRate={businessTaxRate}
       businessServiceRate={businessServiceRate}
       paymentMethods={paymentMethods}
       receiptSettings={receiptSettings}
+      initialExpenses={initialExpenses}
+      initialExpenseTotal={initialExpenseTotal}
+      todayKey={todayKey}
     />
   );
 }

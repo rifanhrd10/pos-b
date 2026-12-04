@@ -2,8 +2,8 @@
 
 import { useState } from "react"
 import { updateBusinessProfile, generateStoreCode } from "@/actions/settings"
+import { DropifyUpload } from "@/components/shared/dropify-upload"
 import { Button } from "@/components/ui/button"
-import Image from "next/image"
 import RegionSelects from "@/components/RegionSelects"
 import { Copy, RefreshCw, Key } from "lucide-react"
 
@@ -27,6 +27,7 @@ export function BusinessForm({ business, storeCode: initialStoreCode }: Business
   const [status, setStatus] = useState<{ type: "success" | "error"; message: string } | null>(null)
   const [loading, setLoading] = useState(false)
   const [logoUrl, setLogoUrl] = useState(business?.logo ?? "")
+  const [logoUploading, setLogoUploading] = useState(false)
   const [storeCode, setStoreCode] = useState(initialStoreCode)
   const [codeLoading, setCodeLoading] = useState(false)
   const [copied, setCopied] = useState(false)
@@ -145,31 +146,20 @@ export function BusinessForm({ business, storeCode: initialStoreCode }: Business
           />
         </div>
 
-        {/* Logo URL */}
+        {/* Logo Bisnis */}
         <div>
-          <label className="block text-sm font-medium text-slate-700 mb-1">Logo URL</label>
-          <input
+          <label className="block text-sm font-medium text-slate-700 mb-1.5">Logo Bisnis</label>
+          <DropifyUpload
             name="logo"
-            type="text"
             value={logoUrl}
-            onChange={(e) => setLogoUrl(e.target.value)}
-            placeholder="https://contoh.com/logo.png"
-            className="h-10 w-full rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
+            onChange={setLogoUrl}
+            onUploadingChange={setLogoUploading}
+            disabled={loading}
+            compress
+            label="Seret & lepas logo bisnis di sini, atau klik untuk upload"
+            hint="Format JPG, PNG, atau WEBP (maks. 5MB — otomatis dikompresi)"
+            previewAlt="Logo bisnis"
           />
-          {logoUrl && (
-            <div className="mt-2 flex items-center gap-3">
-              <div className="relative h-16 w-16 rounded-xl border border-slate-200 overflow-hidden bg-slate-50">
-                <Image
-                  src={logoUrl}
-                  alt="Logo preview"
-                  fill
-                  className="object-contain p-1"
-                  onError={() => {}}
-                />
-              </div>
-              <span className="text-xs text-slate-500">Preview logo</span>
-            </div>
-          )}
         </div>
 
         {/* Alamat */}
@@ -225,7 +215,7 @@ export function BusinessForm({ business, storeCode: initialStoreCode }: Business
         )}
 
         <div className="pt-2">
-          <Button type="submit" disabled={loading}>
+          <Button type="submit" disabled={loading || logoUploading}>
             {loading ? "Menyimpan..." : "Simpan Perubahan"}
           </Button>
         </div>

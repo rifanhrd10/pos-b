@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { TrendingUp, ShoppingCart, CreditCard, Search, User, Store, Clock, BarChart2, ListOrdered, FileText } from "lucide-react";
+import { TrendingUp, ShoppingCart, CreditCard, Search, User, Store, Clock, BarChart2, ListOrdered, FileText, Printer } from "lucide-react";
 import {
   getShiftSummary,
   getShiftOrders,
@@ -13,12 +13,16 @@ interface LaporanPanelProps {
   sessionId: string;
   kasirName: string;
   outletName: string;
+  onReprintOrder?: (orderId: string) => void;
 }
 
 type OrderData = {
   id: string;
   orderNumber: string;
+  orderType?: string;
   tableId: string | null;
+  table?: { name: string } | null;
+  customer?: { name: string } | null;
   paidAt: Date | null;
   totalAmount: number;
   items: Array<{
@@ -35,6 +39,7 @@ export function LaporanPanel({
   sessionId,
   kasirName,
   outletName,
+  onReprintOrder,
 }: LaporanPanelProps) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -44,7 +49,7 @@ export function LaporanPanel({
     { hour: number; count: number; total: number }[]
   >([]);
   const [searchQuery, setSearchQuery] = useState("");
-  const [methodFilter, setMethodFilter] = useState<"ALL" | "CASH" | "QRIS">(
+  const [methodFilter, setMethodFilter] = useState<"ALL" | "CASH" | "QRIS" | "OTHER">(
     "ALL"
   );
 
@@ -82,13 +87,23 @@ export function LaporanPanel({
   }, [sessionId]);
 
   const filteredOrders = orders.filter((order) => {
+    const q = searchQuery.trim().toLowerCase();
     const matchesSearch =
-      searchQuery === "" ||
-      order.orderNumber.toLowerCase().includes(searchQuery.toLowerCase());
+      q === "" ||
+      order.orderNumber.toLowerCase().includes(q) ||
+      (order.customer?.name ?? "").toLowerCase().includes(q) ||
+      (order.table?.name ?? "").toLowerCase().includes(q) ||
+      order.items.some((item) => item.name.toLowerCase().includes(q));
 
+    const method = (order.payment?.method ?? "").toUpperCase();
+    const isQrisMethod = method === "QRIS" || method === "QRIS_STATIC";
     const matchesMethod =
       methodFilter === "ALL" ||
-      (order.payment?.method.toUpperCase() === methodFilter);
+      (methodFilter === "CASH"
+        ? method === "CASH"
+        : methodFilter === "QRIS"
+        ? isQrisMethod
+        : method !== "CASH" && !isQrisMethod);
 
     return matchesSearch && matchesMethod;
   });
@@ -348,17 +363,24 @@ export function LaporanPanel({
             </div>
 
             <div className="flex gap-1 p-1 bg-slate-100 rounded-xl border border-slate-200/50 shadow-inner w-full md:w-auto">
-              {(["ALL", "CASH", "QRIS"] as const).map((method) => (
+              {(["ALL", "CASH", "QRIS", "OTHER"] as const).map((method) => (
                  <button
                    key={method}
+                   type="button"
                    onClick={() => setMethodFilter(method)}
-                   className={`flex-1 md:flex-none px-4 py-1.5 rounded-lg text-xs font-bold transition-all duration-200 ${
+                   className={`flex-1 md:flex-none px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all duration-200 cursor-pointer ${
                      methodFilter === method
                        ? "bg-white text-blue-700 shadow-sm border border-slate-200/50"
                        : "text-slate-500 hover:text-slate-700 hover:bg-slate-200/50 border border-transparent"
                    }`}
                  >
-                   {method === "ALL" ? "Semua" : method === "CASH" ? "Tunai" : "QRIS"}
+                   {method === "ALL"
+                     ? "Semua"
+                     : method === "CASH"
+                     ? "Tunai"
+                     : method === "QRIS"
+                     ? "QRIS"
+                     : "Lainnya"}
                  </button>
               ))}
             </div>
@@ -386,7 +408,10 @@ export function LaporanPanel({
                   <th className="text-left py-3 px-4">Meja</th>
                   <th className="text-center py-3 px-4">Items</th>
                   <th className="text-center py-3 px-4">Metode</th>
-                  <th className="text-right py-3 px-4 rounded-tr-xl">Total</th>
+                  <th className="text-right py-3 px-4">Total</th>
+                  {onReprintOrder && (
+                    <th className="text-center py-3 px-4 rounded-tr-xl">Aksi</th>
+                  )}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -401,11 +426,18 @@ export function LaporanPanel({
                           {formatTime(order.paidAt)}
                        </span>
                     </td>
-                    <td className="py-3 px-4 text-slate-800 font-bold tracking-tight text-xs">
-                      {order.orderNumber}
+                    <td className="py-3 px-4">
+                      <span className="text-slate-800 font-bold tracking-tight text-xs block">
+                        {order.orderNumber}
+                      </span>
+                      {order.customer?.name && (
+                        <span className="text-[11px] text-slate-400 font-medium">
+                          {order.customer.name}
+                        </span>
+                      )}
                     </td>
-                    <td className="py-3 px-4 text-slate-500 font-medium text-xs">
-                      {order.tableId ? `Meja ${order.tableId}` : "Takeaway"}
+                    <td className="py-3 px-4 text-slate-600 font-medium text-xs">
+                      {order.table?.name ?? (order.orderType === "DINE_IN" ? "Dine In" : "Takeaway")}
                     </td>
                     <td className="py-3 px-4 text-slate-500 text-center font-semibold text-xs">
                       <span className="bg-slate-100 px-2 py-0.5 rounded-full">
@@ -413,13 +445,18 @@ export function LaporanPanel({
                       </span>
                     </td>
                     <td className="py-3 px-4 text-center">
-                      {order.payment?.method === "CASH" ? (
+                      {order.payment?.method?.toUpperCase() === "CASH" ? (
                         <span className="inline-flex px-2 py-0.5 rounded-md bg-green-50 border border-green-200/60 text-green-700 text-[10px] font-bold uppercase tracking-wider">
                           Tunai
                         </span>
-                      ) : order.payment?.method === "QRIS" ? (
+                      ) : order.payment?.method?.toUpperCase() === "QRIS" ||
+                        order.payment?.method?.toUpperCase() === "QRIS_STATIC" ? (
                         <span className="inline-flex px-2 py-0.5 rounded-md bg-blue-50 border border-blue-200/60 text-blue-700 text-[10px] font-bold uppercase tracking-wider">
                           QRIS
+                        </span>
+                      ) : order.payment?.method?.toUpperCase() === "BANK_TRANSFER" ? (
+                        <span className="inline-flex px-2 py-0.5 rounded-md bg-indigo-50 border border-indigo-200/60 text-indigo-700 text-[10px] font-bold uppercase tracking-wider">
+                          Transfer Bank
                         </span>
                       ) : (
                         <span className="inline-flex px-2 py-0.5 rounded-md bg-slate-50 border border-slate-200 text-slate-600 text-[10px] font-bold uppercase tracking-wider">
@@ -427,9 +464,21 @@ export function LaporanPanel({
                         </span>
                       )}
                     </td>
-                    <td className="py-3 px-4 text-slate-800 font-extrabold text-right text-xs">
+                    <td className="py-3 px-4 text-slate-800 font-extrabold text-right text-xs font-mono">
                       {fmt(order.totalAmount)}
                     </td>
+                    {onReprintOrder && (
+                      <td className="py-3 px-4 text-center">
+                        <button
+                          type="button"
+                          onClick={() => onReprintOrder(order.id)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-600 text-[11px] font-semibold transition-colors cursor-pointer"
+                          title="Cetak Ulang Struk"
+                        >
+                          <Printer className="w-3.5 h-3.5" /> Struk
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>

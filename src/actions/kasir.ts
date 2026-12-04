@@ -13,6 +13,8 @@ export type PosProduct = {
   name: string;
   image: string | null;
   basePrice: number;
+  trackStock: boolean;
+  stockQuantity: number | null;
   categoryId: string | null;
   categoryName: string | null;
   hasVariants: boolean;
@@ -25,6 +27,18 @@ export type PosProduct = {
   }[];
   variants: { id: string; name: string; priceAdjustment: number }[];
   toppings: { id: string; name: string; price: number }[];
+};
+
+export type HeldOrderSummary = {
+  id: string;
+  orderNumber: string;
+  orderType: string;
+  tableId: string | null;
+  tableName: string | null;
+  customerName: string | null;
+  itemCount: number;
+  totalAmount: number;
+  updatedAt: Date;
 };
 
 export type ShiftSummary = {
@@ -45,23 +59,23 @@ export type ShiftSummary = {
 async function recalculateOrderTotals(orderId: string): Promise<void> {
   const order = await prisma.order.findUnique({
     where: { id: orderId },
-    include: { items: true },
+    select: {
+      discountAmount: true,
+      items: { select: { subtotal: true } },
+      business: { select: { taxRate: true, serviceRate: true } },
+    },
   });
   if (!order) return;
 
   const subtotal = order.items.reduce((sum, item) => sum + item.subtotal, 0);
-
-  const business = await prisma.business.findUnique({
-    where: { id: order.businessId },
-    select: { taxRate: true, serviceRate: true },
-  });
-
-  const taxRate = business?.taxRate ?? 0;
-  const serviceRate = business?.serviceRate ?? 0;
-  const taxAmount = subtotal * (taxRate / 100);
-  const serviceAmount = subtotal * (serviceRate / 100);
-  const totalAmount =
-    subtotal + taxAmount + serviceAmount - order.discountAmount;
+  const taxRate = order.business.taxRate ?? 0;
+  const serviceRate = order.business.serviceRate ?? 0;
+  const taxAmount = Math.round(subtotal * (taxRate / 100));
+  const serviceAmount = Math.round(subtotal * (serviceRate / 100));
+  const totalAmount = Math.max(
+    0,
+    subtotal + taxAmount + serviceAmount - order.discountAmount
+  );
 
   await prisma.order.update({
     where: { id: orderId },
@@ -89,17 +103,26 @@ async function decrementTrackedStockForOrder(
   });
 
   for (const item of items) {
-    const stock = await tx.stock.findFirst({
+    let stock = await tx.stock.findFirst({
       where: {
         outletId,
         productId: item.productId,
         variantId: item.variantId ?? null,
       },
     });
+    if (!stock && item.variantId) {
+      stock = await tx.stock.findFirst({
+        where: {
+          outletId,
+          productId: item.productId,
+          variantId: null,
+        },
+      });
+    }
     const currentQty = stock?.quantity ?? 0;
     const nextQty = currentQty - item.quantity;
     if (!stock || nextQty < 0) {
-      throw new Error(`Stok ${item.product.name} tidak cukup untuk transaksi ini`);
+      throw new Error(`Stok ${item.product.name} tidak cukup (tersisa ${currentQty})`);
     }
 
     const updated = await tx.stock.update({
@@ -288,52 +311,121 @@ export async function getTableStatuses(outletId: string) {
     orderBy: { sortOrder: "asc" },
   });
 
-  const results = await Promise.all(
-    tables.map(async (table) => {
-      const activeOrder = await prisma.order.findFirst({
-        where: {
-          tableId: table.id,
-          status: { in: ["ACTIVE", "DRAFT"] },
-        },
-        select: { id: true, status: true },
-      });
+  const activeOrders = await prisma.order.findMany({
+    where: {
+      outletId,
+      tableId: { in: tables.map((t) => t.id) },
+      status: { in: ["ACTIVE", "DRAFT"] },
+      items: { some: {} },
+    },
+    select: {
+      id: true,
+      tableId: true,
+      orderNumber: true,
+      totalAmount: true,
+      items: { select: { quantity: true } },
+    },
+    orderBy: { updatedAt: "desc" },
+  });
 
-      type TableStatus = "AVAILABLE" | "OCCUPIED" | "BILL_REQUESTED";
-      let status: TableStatus = "AVAILABLE";
-      if (activeOrder) {
-        status = "OCCUPIED";
-      }
+  const orderByTable = new Map<string, (typeof activeOrders)[number]>();
+  for (const ord of activeOrders) {
+    if (ord.tableId && !orderByTable.has(ord.tableId)) {
+      orderByTable.set(ord.tableId, ord);
+    }
+  }
 
-      return {
-        tableId: table.id,
-        tableName: table.name,
-        status,
-        orderId: activeOrder?.id ?? null,
-      };
-    })
-  );
+  return tables.map((table) => {
+    const activeOrder = orderByTable.get(table.id);
+    const status: "AVAILABLE" | "OCCUPIED" | "BILL_REQUESTED" = activeOrder
+      ? "OCCUPIED"
+      : "AVAILABLE";
+    return {
+      tableId: table.id,
+      tableName: table.name,
+      status,
+      orderId: activeOrder?.id ?? null,
+      orderNumber: activeOrder?.orderNumber ?? null,
+      totalAmount: activeOrder?.totalAmount ?? 0,
+      itemCount:
+        activeOrder?.items.reduce((sum, item) => sum + item.quantity, 0) ?? 0,
+    };
+  });
+}
 
-  return results;
+export async function getHeldOrders(outletId: string): Promise<HeldOrderSummary[]> {
+  const orders = await prisma.order.findMany({
+    where: {
+      outletId,
+      status: { in: ["DRAFT", "ACTIVE"] },
+      items: { some: {} },
+    },
+    include: {
+      table: { select: { name: true } },
+      customer: { select: { name: true } },
+      items: { select: { quantity: true } },
+    },
+    orderBy: { updatedAt: "desc" },
+  });
+
+  return orders.map((order) => ({
+    id: order.id,
+    orderNumber: order.orderNumber,
+    orderType: order.orderType,
+    tableId: order.tableId,
+    tableName: order.table?.name ?? null,
+    customerName: order.customer?.name ?? null,
+    itemCount: order.items.reduce((sum, item) => sum + item.quantity, 0),
+    totalAmount: order.totalAmount,
+    updatedAt: order.updatedAt,
+  }));
+}
+
+export async function cancelDraftOrder(
+  orderId: string
+): Promise<{ ok: boolean; error?: string }> {
+  const order = await prisma.order.findUnique({
+    where: { id: orderId },
+    select: { id: true, status: true },
+  });
+  if (!order) return { ok: false, error: "Pesanan tidak ditemukan" };
+  if (order.status === "PAID") {
+    return { ok: false, error: "Pesanan yang sudah dibayar tidak dapat dibatalkan" };
+  }
+
+  await prisma.$transaction(async (tx) => {
+    await tx.payment.deleteMany({
+      where: { orderId, status: { not: "PAID" } },
+    });
+    await tx.orderPromo.deleteMany({ where: { orderId } });
+    await tx.orderItem.deleteMany({ where: { orderId } });
+    await tx.order.delete({ where: { id: orderId } });
+  });
+  return { ok: true };
 }
 
 // ─── Orders ────────────────────────────────────────────────────
 
 async function generateOrderNumber(outletId: string): Promise<string> {
-  const today = new Date();
-  const yyyymmdd = today.toISOString().slice(0, 10).replace(/-/g, "");
+  const { jakartaDateKey } = await import("@/lib/mobile-shift");
+  const dateStr = jakartaDateKey(new Date());
+  const yyyymmdd = dateStr.replace(/-/g, "");
+  const prefix = `TRX-${yyyymmdd}-`;
 
-  const startOfDay = new Date(today.toISOString().slice(0, 10) + "T00:00:00.000Z");
-  const endOfDay = new Date(today.toISOString().slice(0, 10) + "T23:59:59.999Z");
-
-  const count = await prisma.order.count({
+  const latestOrder = await prisma.order.findFirst({
     where: {
       outletId,
-      createdAt: { gte: startOfDay, lte: endOfDay },
+      orderNumber: { startsWith: prefix },
     },
+    orderBy: { orderNumber: "desc" },
+    select: { orderNumber: true },
   });
 
-  const seq = String(count + 1).padStart(4, "0");
-  return `TRX-${yyyymmdd}-${seq}`;
+  const lastSeq = latestOrder
+    ? parseInt(latestOrder.orderNumber.slice(prefix.length), 10) || 0
+    : 0;
+  const seq = String(lastSeq + 1).padStart(4, "0");
+  return `${prefix}${seq}`;
 }
 
 export async function getOrCreateDraftOrder(data: {
@@ -421,23 +513,61 @@ export async function addOrderItem(
     notes?: string;
   }
 ): Promise<{ ok: boolean; error?: string }> {
-  const product = await prisma.product.findUnique({
-    where: { id: item.productId },
-    select: {
-      id: true,
-      name: true,
-      basePrice: true,
-      variantGroups: {
-        include: {
-          masterVariant: {
-            include: { options: { where: { isActive: true }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }] } },
+  const [order, product] = await Promise.all([
+    prisma.order.findUnique({
+      where: { id: orderId },
+      select: { id: true, outletId: true, status: true },
+    }),
+    prisma.product.findUnique({
+      where: { id: item.productId },
+      select: {
+        id: true,
+        name: true,
+        basePrice: true,
+        trackStock: true,
+        variantGroups: {
+          include: {
+            masterVariant: {
+              include: { options: { where: { isActive: true }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }] } },
+            },
           },
+          orderBy: { sortOrder: "asc" },
         },
-        orderBy: { sortOrder: "asc" },
       },
-    },
-  });
+    }),
+  ]);
+  if (!order) return { ok: false, error: "Pesanan tidak ditemukan" };
+  if (order.status === "PAID") return { ok: false, error: "Pesanan sudah dibayar" };
   if (!product) return { ok: false, error: "Produk tidak ditemukan" };
+
+  if (product.trackStock) {
+    let stock = await prisma.stock.findFirst({
+      where: {
+        outletId: order.outletId,
+        productId: item.productId,
+        variantId: item.variantId ?? null,
+      },
+      select: { quantity: true },
+    });
+    if (!stock && item.variantId) {
+      stock = await prisma.stock.findFirst({
+        where: { outletId: order.outletId, productId: item.productId, variantId: null },
+        select: { quantity: true },
+      });
+    }
+    const existingQtyInOrder = await prisma.orderItem.aggregate({
+      where: { orderId, productId: item.productId },
+      _sum: { quantity: true },
+    });
+    const inCart = existingQtyInOrder._sum.quantity ?? 0;
+    const available = stock?.quantity ?? 0;
+    if (inCart + item.quantity > available) {
+      return {
+        ok: false,
+        error: available <= 0 ? `Stok ${product.name} habis` : `Stok ${product.name} tersisa ${available}`,
+      };
+    }
+  }
 
   let variantName: string | undefined;
   let priceAdjustment = 0;
@@ -542,13 +672,53 @@ export async function updateOrderItemQty(
 ): Promise<{ ok: boolean; error?: string }> {
   const orderItem = await prisma.orderItem.findUnique({
     where: { id: orderItemId },
-    select: { orderId: true, price: true },
+    include: {
+      order: { select: { outletId: true } },
+      product: { select: { id: true, name: true, trackStock: true } },
+    },
   });
   if (!orderItem) return { ok: false, error: "Item tidak ditemukan" };
 
   if (quantity <= 0) {
     await prisma.orderItem.delete({ where: { id: orderItemId } });
   } else {
+    if (quantity > orderItem.quantity && orderItem.product.trackStock) {
+      let stock = await prisma.stock.findFirst({
+        where: {
+          outletId: orderItem.order.outletId,
+          productId: orderItem.productId,
+          variantId: orderItem.variantId ?? null,
+        },
+        select: { quantity: true },
+      });
+      if (!stock && orderItem.variantId) {
+        stock = await prisma.stock.findFirst({
+          where: {
+            outletId: orderItem.order.outletId,
+            productId: orderItem.productId,
+            variantId: null,
+          },
+          select: { quantity: true },
+        });
+      }
+      const otherItems = await prisma.orderItem.aggregate({
+        where: {
+          orderId: orderItem.orderId,
+          productId: orderItem.productId,
+          id: { not: orderItemId },
+        },
+        _sum: { quantity: true },
+      });
+      const available = stock?.quantity ?? 0;
+      const totalRequested = (otherItems._sum.quantity ?? 0) + quantity;
+      if (totalRequested > available) {
+        return {
+          ok: false,
+          error: `Stok ${orderItem.product.name} hanya tersisa ${available}`,
+        };
+      }
+    }
+
     await prisma.orderItem.update({
       where: { id: orderItemId },
       data: {
@@ -573,6 +743,24 @@ export async function removeOrderItem(
 
   await prisma.orderItem.delete({ where: { id: orderItemId } });
   await recalculateOrderTotals(orderItem.orderId);
+  return { ok: true };
+}
+
+export async function updateOrderItemNote(
+  orderItemId: string,
+  notes: string
+): Promise<{ ok: boolean; error?: string }> {
+  const trimmed = notes.trim().slice(0, 160);
+  const existing = await prisma.orderItem.findUnique({
+    where: { id: orderItemId },
+    select: { id: true },
+  });
+  if (!existing) return { ok: false, error: "Item tidak ditemukan" };
+
+  await prisma.orderItem.update({
+    where: { id: orderItemId },
+    data: { notes: trimmed || null },
+  });
   return { ok: true };
 }
 
@@ -607,13 +795,31 @@ export async function voidOrder(
 
 // ─── Payment ───────────────────────────────────────────────────
 
+async function syncCustomerOrderStats(customerId: string | null) {
+  if (!customerId) return;
+  const paidOrders = await prisma.order.findMany({
+    where: { customerId, status: "PAID" },
+    select: { totalAmount: true, createdAt: true },
+    orderBy: { createdAt: "desc" },
+  });
+  await prisma.customer.update({
+    where: { id: customerId },
+    data: {
+      totalVisits: paidOrders.length,
+      totalSpent: paidOrders.reduce((sum, o) => sum + o.totalAmount, 0),
+      lastVisit: paidOrders[0]?.createdAt ?? null,
+    },
+  });
+}
+
 export async function processPayment(data: {
   orderId: string;
   employeeId: string;
-  method: "CASH" | "QRIS" | "BANK_TRANSFER";
+  method: string;
   cashEntered?: number;
   referenceNo?: string;
   paymentMethodId?: string;
+  settleImmediately?: boolean;
 }): Promise<{ payment?: unknown; qrUrl?: string; externalId?: string; error?: string }> {
   try {
     const order = await prisma.order.findUnique({
@@ -626,29 +832,49 @@ export async function processPayment(data: {
         outletId: true,
         orderNumber: true,
         customerId: true,
+        payment: { select: { id: true, status: true } },
       },
     });
     if (!order) return { error: "Order tidak ditemukan" };
+    if (order.status === "PAID" || order.payment?.status === "PAID") {
+      return { error: "Pesanan ini sudah dibayar lunas" };
+    }
     if (order.status !== "DRAFT" && order.status !== "ACTIVE") {
       return { error: "Order tidak dalam status yang bisa dibayar" };
     }
 
-    // CASH: Mark as PAID immediately
-    if (data.method === "CASH") {
-      if (!data.cashEntered || data.cashEntered < order.totalAmount) {
+    const methodUpper = data.method.toUpperCase();
+    const isQrisType = methodUpper === "QRIS" || methodUpper === "QRIS_STATIC";
+
+    // CASH: always settle immediately
+    if (methodUpper === "CASH") {
+      if (data.cashEntered == null || data.cashEntered < order.totalAmount) {
         return { error: "Uang yang diterima kurang" };
       }
 
       const changeAmount = data.cashEntered - order.totalAmount;
 
       const payment = await prisma.$transaction(async (tx) => {
-        const createdPayment = await tx.payment.create({
-          data: {
+        const upsertedPayment = await tx.payment.upsert({
+          where: { orderId: data.orderId },
+          update: {
+            employeeId: data.employeeId,
+            method: "CASH",
+            totalAmount: order.totalAmount,
+            cashEntered: data.cashEntered,
+            changeAmount,
+            referenceNo: data.referenceNo ?? null,
+            externalId: null,
+            qrUrl: null,
+            status: "PAID",
+            paidAt: new Date(),
+          },
+          create: {
             orderId: data.orderId,
             businessId: order.businessId,
             outletId: order.outletId,
             employeeId: data.employeeId,
-            method: data.method,
+            method: "CASH",
             totalAmount: order.totalAmount,
             cashEntered: data.cashEntered,
             changeAmount,
@@ -663,135 +889,169 @@ export async function processPayment(data: {
         });
 
         await decrementTrackedStockForOrder(tx, data.orderId, order.orderNumber, order.outletId, data.employeeId);
-        return createdPayment;
+        return upsertedPayment;
       });
 
-      // Update customer stats if order has a customer
-      if (order.customerId) {
-        const paidOrders = await prisma.order.findMany({
-          where: { customerId: order.customerId, status: "PAID" },
-          select: { totalAmount: true, createdAt: true },
-          orderBy: { createdAt: "desc" },
-        });
-        await prisma.customer.update({
-          where: { id: order.customerId },
-          data: {
-            totalVisits: paidOrders.length,
-            totalSpent: paidOrders.reduce((sum, o) => sum + o.totalAmount, 0),
-            lastVisit: paidOrders[0]?.createdAt ?? null,
-          },
-        });
-      }
-
+      await syncCustomerOrderStats(order.customerId);
       return { payment };
     }
 
-    // QRIS with paymentMethodId
-    if (data.method === "QRIS" && data.paymentMethodId) {
-      const paymentMethod = await prisma.paymentMethod.findUnique({
-        where: { id: data.paymentMethodId },
-        select: { provider: true, apiKey: true, apiSecret: true, qrisImage: true },
-      });
+    // Check paymentMethod record if provided
+    const paymentMethod = data.paymentMethodId
+      ? await prisma.paymentMethod.findUnique({
+          where: { id: data.paymentMethodId },
+          select: { provider: true, apiKey: true, apiSecret: true, qrisImage: true },
+        })
+      : null;
 
-      // Gateway-based QRIS Dynamic (MIDTRANS or XENDIT)
-      if (
+    const isDynamicGateway = Boolean(
+      isQrisType &&
         paymentMethod?.apiKey &&
         paymentMethod.provider &&
         paymentMethod.provider !== "CUSTOM"
-      ) {
-        const { createMidtransTransaction, createXenditInvoice } = await import(
-          "@/lib/payment-gateway"
-        );
+    );
 
-        const business = await prisma.business.findUnique({
-          where: { id: order.businessId },
-          select: { email: true, name: true },
+    // Gateway-based QRIS Dynamic (MIDTRANS or XENDIT)
+    if (isDynamicGateway && paymentMethod?.apiKey) {
+      const { createMidtransTransaction, createXenditInvoice } = await import(
+        "@/lib/payment-gateway"
+      );
+
+      const business = await prisma.business.findUnique({
+        where: { id: order.businessId },
+        select: { email: true, name: true },
+      });
+
+      const customerEmail = business?.email ?? "pos@bayaro.id";
+      const customerName = business?.name ?? "POS";
+
+      let result;
+      if (paymentMethod.provider === "MIDTRANS") {
+        result = await createMidtransTransaction({
+          provider: "MIDTRANS",
+          orderNumber: order.orderNumber,
+          amount: order.totalAmount,
+          customerName,
+          customerEmail,
+          apiKey: paymentMethod.apiKey,
+          apiSecret: paymentMethod.apiSecret ?? undefined,
+          sandbox: true,
         });
-
-        const customerEmail = business?.email ?? "pos@bayaro.id";
-        const customerName = business?.name ?? "POS";
-
-        let result;
-        if (paymentMethod.provider === "MIDTRANS") {
-          result = await createMidtransTransaction({
-            provider: "MIDTRANS",
-            orderNumber: order.orderNumber,
-            amount: order.totalAmount,
-            customerName,
-            customerEmail,
-            apiKey: paymentMethod.apiKey,
-            apiSecret: paymentMethod.apiSecret ?? undefined,
-            sandbox: true,
-          });
-        } else if (paymentMethod.provider === "XENDIT") {
-          result = await createXenditInvoice({
-            provider: "XENDIT",
-            orderNumber: order.orderNumber,
-            amount: order.totalAmount,
-            customerName,
-            customerEmail,
-            apiKey: paymentMethod.apiKey,
-            apiSecret: paymentMethod.apiSecret ?? undefined,
-            sandbox: true,
-          });
-        } else {
-          return { error: "Provider tidak didukung" };
-        }
-
-        const payment = await prisma.payment.create({
-          data: {
-            orderId: data.orderId,
-            businessId: order.businessId,
-            outletId: order.outletId,
-            employeeId: data.employeeId,
-            method: data.method,
-            totalAmount: order.totalAmount,
-            referenceNo: data.referenceNo,
-            status: "PENDING",
-            externalId: result.externalId,
-            qrUrl: result.qrUrl,
-          },
+      } else if (paymentMethod.provider === "XENDIT") {
+        result = await createXenditInvoice({
+          provider: "XENDIT",
+          orderNumber: order.orderNumber,
+          amount: order.totalAmount,
+          customerName,
+          customerEmail,
+          apiKey: paymentMethod.apiKey,
+          apiSecret: paymentMethod.apiSecret ?? undefined,
+          sandbox: true,
         });
-
-        // Do NOT mark Order as PAID yet — webhook will update it
-        return { payment, qrUrl: result.qrUrl, externalId: result.externalId };
+      } else {
+        return { error: "Provider gateway tidak didukung" };
       }
 
-      // QRIS Static (CUSTOM provider or no API key)
-      const payment = await prisma.payment.create({
-        data: {
+      const payment = await prisma.payment.upsert({
+        where: { orderId: data.orderId },
+        update: {
+          employeeId: data.employeeId,
+          method: methodUpper,
+          totalAmount: order.totalAmount,
+          cashEntered: null,
+          changeAmount: null,
+          referenceNo: data.referenceNo ?? null,
+          status: "PENDING",
+          externalId: result.externalId,
+          qrUrl: result.qrUrl,
+        },
+        create: {
           orderId: data.orderId,
           businessId: order.businessId,
           outletId: order.outletId,
           employeeId: data.employeeId,
-          method: data.method,
+          method: methodUpper,
           totalAmount: order.totalAmount,
           referenceNo: data.referenceNo,
           status: "PENDING",
-          qrUrl: paymentMethod?.qrisImage ?? undefined,
+          externalId: result.externalId,
+          qrUrl: result.qrUrl,
         },
       });
 
-      // Do NOT mark Order as PAID yet
-      return { payment, qrUrl: paymentMethod?.qrisImage ?? undefined };
+      return { payment, qrUrl: result.qrUrl, externalId: result.externalId };
     }
 
-    // BANK_TRANSFER or QRIS without paymentMethodId
-    const payment = await prisma.payment.create({
-      data: {
+    // Manual Non-Cash (QRIS_STATIC, BANK_TRANSFER, EDC, etc.)
+    // When cashier clicks "Konfirmasi Pembayaran Lunas", settle immediately (default true)
+    const shouldSettleNow = data.settleImmediately !== false;
+    if (shouldSettleNow) {
+      const payment = await prisma.$transaction(async (tx) => {
+        const upsertedPayment = await tx.payment.upsert({
+          where: { orderId: data.orderId },
+          update: {
+            employeeId: data.employeeId,
+            method: methodUpper,
+            totalAmount: order.totalAmount,
+            cashEntered: null,
+            changeAmount: null,
+            referenceNo: data.referenceNo ?? null,
+            externalId: null,
+            qrUrl: paymentMethod?.qrisImage ?? null,
+            status: "PAID",
+            paidAt: new Date(),
+          },
+          create: {
+            orderId: data.orderId,
+            businessId: order.businessId,
+            outletId: order.outletId,
+            employeeId: data.employeeId,
+            method: methodUpper,
+            totalAmount: order.totalAmount,
+            referenceNo: data.referenceNo,
+            qrUrl: paymentMethod?.qrisImage ?? undefined,
+            status: "PAID",
+          },
+        });
+
+        await tx.order.update({
+          where: { id: data.orderId },
+          data: { status: "PAID", paidAt: new Date() },
+        });
+
+        await decrementTrackedStockForOrder(tx, data.orderId, order.orderNumber, order.outletId, data.employeeId);
+        return upsertedPayment;
+      });
+
+      await syncCustomerOrderStats(order.customerId);
+      return { payment };
+    }
+
+    // Fallback pending static QR step (only when settleImmediately === false)
+    const payment = await prisma.payment.upsert({
+      where: { orderId: data.orderId },
+      update: {
+        employeeId: data.employeeId,
+        method: methodUpper,
+        totalAmount: order.totalAmount,
+        referenceNo: data.referenceNo ?? null,
+        status: "PENDING",
+        qrUrl: paymentMethod?.qrisImage ?? null,
+      },
+      create: {
         orderId: data.orderId,
         businessId: order.businessId,
         outletId: order.outletId,
         employeeId: data.employeeId,
-        method: data.method,
+        method: methodUpper,
         totalAmount: order.totalAmount,
         referenceNo: data.referenceNo,
         status: "PENDING",
+        qrUrl: paymentMethod?.qrisImage ?? undefined,
       },
     });
 
-    // Do NOT mark Order as PAID yet
-    return { payment };
+    return { payment, qrUrl: paymentMethod?.qrisImage ?? undefined };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     return { error: `Gagal memproses pembayaran: ${message}` };
@@ -814,7 +1074,7 @@ export async function confirmQrisPayment(
     await prisma.$transaction(async (tx) => {
       await tx.payment.update({
         where: { id: paymentId },
-        data: { status: "PAID" },
+        data: { status: "PAID", paidAt: new Date() },
       });
 
       const paidOrderInTx = await tx.order.update({
@@ -826,26 +1086,11 @@ export async function confirmQrisPayment(
       await decrementTrackedStockForOrder(tx, paidOrderInTx.id, paidOrderInTx.orderNumber, paidOrderInTx.outletId, employeeId);
     });
 
-    // Update customer stats if order has a customer
     const paidOrder = await prisma.order.findUnique({
       where: { id: payment.orderId },
       select: { customerId: true },
     });
-    if (paidOrder?.customerId) {
-      const paidOrders = await prisma.order.findMany({
-        where: { customerId: paidOrder.customerId, status: "PAID" },
-        select: { totalAmount: true, createdAt: true },
-        orderBy: { createdAt: "desc" },
-      });
-      await prisma.customer.update({
-        where: { id: paidOrder.customerId },
-        data: {
-          totalVisits: paidOrders.length,
-          totalSpent: paidOrders.reduce((sum, o) => sum + o.totalAmount, 0),
-          lastVisit: paidOrders[0]?.createdAt ?? null,
-        },
-      });
-    }
+    await syncCustomerOrderStats(paidOrder?.customerId ?? null);
 
     return { ok: true };
   } catch (err) {
@@ -874,12 +1119,20 @@ export async function checkPaymentStatus(
 // ─── Products for POS ─────────────────────────────────────────
 
 export async function getPosProducts(
-  businessId: string
+  businessId: string,
+  outletId?: string
 ): Promise<PosProduct[]> {
   const products = await prisma.product.findMany({
     where: { businessId, isActive: true },
     include: {
       category: { select: { id: true, name: true } },
+      stocks: outletId
+        ? {
+            where: { outletId, variantId: null },
+            select: { quantity: true },
+            take: 1,
+          }
+        : false,
       variants: {
         where: { isActive: true },
         select: { id: true, name: true, priceAdjustment: true },
@@ -907,28 +1160,33 @@ export async function getPosProducts(
     orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
   });
 
-  return products.map((p) => ({
-    id: p.id,
-    name: p.name,
-    image: p.image ?? null,
-    basePrice: p.basePrice,
-    categoryId: p.categoryId ?? null,
-    categoryName: p.category?.name ?? null,
-    hasVariants: p.variantGroups.length > 0 || p.variants.length > 0,
-    hasTopping: p.toppings.length > 0,
-    variantGroups: p.variantGroups.map((group) => ({
-      id: group.masterVariant.id,
-      name: group.masterVariant.name,
-      isRequired: group.isRequired,
-      options: group.masterVariant.options.map((option) => ({
-        id: option.id,
-        name: option.name,
-        priceAdjustment: option.priceAdjustment,
+  return products.map((p) => {
+    const stockRow = Array.isArray(p.stocks) ? p.stocks[0] : undefined;
+    return {
+      id: p.id,
+      name: p.name,
+      image: p.image ?? null,
+      basePrice: p.basePrice,
+      trackStock: p.trackStock,
+      stockQuantity: p.trackStock ? (stockRow?.quantity ?? 0) : null,
+      categoryId: p.categoryId ?? null,
+      categoryName: p.category?.name ?? null,
+      hasVariants: p.variantGroups.length > 0 || p.variants.length > 0,
+      hasTopping: p.toppings.length > 0,
+      variantGroups: p.variantGroups.map((group) => ({
+        id: group.masterVariant.id,
+        name: group.masterVariant.name,
+        isRequired: group.isRequired,
+        options: group.masterVariant.options.map((option) => ({
+          id: option.id,
+          name: option.name,
+          priceAdjustment: option.priceAdjustment,
+        })),
       })),
-    })),
-    variants: p.variants,
-    toppings: p.toppings,
-  }));
+      variants: p.variants,
+      toppings: p.toppings,
+    };
+  });
 }
 
 export async function getPosCategories(businessId: string) {
@@ -969,7 +1227,7 @@ export async function getShiftSummary(
     if (!order.payment) continue;
     const method = order.payment.method.toUpperCase();
     if (method === "CASH") cashRevenue += order.totalAmount;
-    else if (method === "QRIS") qrisRevenue += order.totalAmount;
+    else if (method === "QRIS" || method === "QRIS_STATIC") qrisRevenue += order.totalAmount;
     else otherRevenue += order.totalAmount;
   }
 
@@ -991,6 +1249,8 @@ export async function getShiftOrders(sessionId: string) {
   return prisma.order.findMany({
     where: { cashierSessionId: sessionId, status: "PAID" },
     include: {
+      table: { select: { name: true } },
+      customer: { select: { name: true } },
       items: {
         include: {
           toppings: true,
@@ -1069,8 +1329,9 @@ export async function selectKasirOutlet(
 // ─── Receipt / Reprint ────────────────────────────────────────────────────
 
 export async function getOrderForReceipt(orderId: string) {
-  const session = await auth();
-  if (!session?.user?.id) return null;
+  const { resolveKasirSessionContext } = await import("@/lib/kasir-context");
+  const [session, kasirCtx] = await Promise.all([auth(), resolveKasirSessionContext()]);
+  if (!session?.user?.id && !kasirCtx.employee) return null;
 
   const order = await prisma.order.findUnique({
     where: { id: orderId },
@@ -1105,6 +1366,7 @@ export async function getOrderForReceipt(orderId: string) {
   });
 
   if (!order || !order.payment) return null;
+  if (kasirCtx.employee && order.businessId !== kasirCtx.employee.businessId) return null;
 
   const settings = await prisma.businessSettings.findUnique({
     where: { businessId: order.businessId },
@@ -1174,4 +1436,236 @@ export async function getOrderForReceipt(orderId: string) {
         }
       : undefined,
   };
+}
+
+// ─── Kasir Quick Customer & Daily Expenses ────────────────────────────────
+
+export type PosExpenseItem = {
+  id: string;
+  outletId: string | null;
+  outletName: string | null;
+  employeeName: string | null;
+  description: string;
+  amount: number;
+  receiptUrl: string | null;
+  dateKey: string;
+  expenseDateIso: string;
+};
+
+export async function searchKasirCustomers(businessId: string, query: string) {
+  const { resolveKasirSessionContext } = await import("@/lib/kasir-context");
+  const kasirCtx = await resolveKasirSessionContext();
+  if (!kasirCtx.employee || kasirCtx.employee.businessId !== businessId) {
+    return [];
+  }
+
+  const trimmed = query.trim();
+  const customers = await prisma.customer.findMany({
+    where: {
+      businessId,
+      isActive: true,
+      deletedAt: null,
+      ...(trimmed
+        ? {
+            OR: [
+              { name: { contains: trimmed, mode: "insensitive" } },
+              { phone: { contains: trimmed, mode: "insensitive" } },
+            ],
+          }
+        : {}),
+    },
+    orderBy: [{ updatedAt: "desc" }, { createdAt: "desc" }],
+    take: 15,
+    select: {
+      id: true,
+      name: true,
+      phone: true,
+    },
+  });
+
+  return customers;
+}
+
+export async function assignKasirCustomerToOrder(orderId: string, customerId: string | null) {
+  const { resolveKasirSessionContext } = await import("@/lib/kasir-context");
+  const kasirCtx = await resolveKasirSessionContext();
+  if (!kasirCtx.employee) {
+    return { ok: false, error: "Sesi kasir tidak valid" };
+  }
+
+  const order = await prisma.order.findFirst({
+    where: { id: orderId, businessId: kasirCtx.employee.businessId },
+    select: { id: true },
+  });
+  if (!order) return { ok: false, error: "Order tidak ditemukan" };
+
+  if (customerId) {
+    const customer = await prisma.customer.findFirst({
+      where: {
+        id: customerId,
+        businessId: kasirCtx.employee.businessId,
+        isActive: true,
+        deletedAt: null,
+      },
+      select: { id: true },
+    });
+    if (!customer) return { ok: false, error: "Pelanggan tidak ditemukan" };
+  }
+
+  await prisma.order.update({
+    where: { id: orderId },
+    data: { customerId },
+  });
+
+  return { ok: true };
+}
+
+export async function createKasirCustomer(
+  businessId: string,
+  input: { name: string; phone?: string | null }
+) {
+  const { resolveKasirSessionContext } = await import("@/lib/kasir-context");
+  const kasirCtx = await resolveKasirSessionContext();
+  if (!kasirCtx.employee || kasirCtx.employee.businessId !== businessId) {
+    return { error: "Sesi kasir tidak valid" };
+  }
+
+  const name = input.name.trim();
+  if (name.length < 2) {
+    return { error: "Nama pelanggan minimal 2 karakter" };
+  }
+  const phone = input.phone?.trim() || null;
+
+  if (phone) {
+    const duplicate = await prisma.customer.findFirst({
+      where: { businessId, deletedAt: null, phone },
+      select: { id: true },
+    });
+    if (duplicate) {
+      return { error: "Nomor telepon pelanggan sudah terdaftar" };
+    }
+  }
+
+  const customer = await prisma.customer.create({
+    data: {
+      businessId,
+      name,
+      phone,
+      isActive: true,
+    },
+    select: {
+      id: true,
+      name: true,
+      phone: true,
+    },
+  });
+
+  return { customer };
+}
+
+export async function getKasirTodayExpenses(): Promise<{
+  expenses: PosExpenseItem[];
+  totalAmount: number;
+  todayKey: string;
+}> {
+  const { resolveKasirSessionContext } = await import("@/lib/kasir-context");
+  const { jakartaDateKey } = await import("@/lib/mobile-shift");
+  const { jakartaDayRange, queryDailyExpenses } = await import("@/lib/expenses");
+
+  const kasirCtx = await resolveKasirSessionContext();
+  const todayKey = jakartaDateKey(new Date());
+  if (!kasirCtx.employee || !kasirCtx.resolvedOutletId) {
+    return { expenses: [], totalAmount: 0, todayKey };
+  }
+
+  const { start, end } = jakartaDayRange(todayKey);
+  const { items } = await queryDailyExpenses({
+    businessId: kasirCtx.employee.businessId,
+    outletId: kasirCtx.resolvedOutletId,
+    startDate: start,
+    endDate: end,
+    limit: 100,
+  });
+
+  const totalAmount = items.reduce((sum, item) => sum + item.amount, 0);
+
+  return {
+    todayKey,
+    totalAmount,
+    expenses: items.map((item) => ({
+      id: item.id,
+      outletId: item.outletId,
+      outletName: item.outlet?.name ?? null,
+      employeeName: item.employee?.name ?? item.createdBy?.name ?? null,
+      description: item.description,
+      amount: item.amount,
+      receiptUrl: item.receiptUrl,
+      dateKey: jakartaDateKey(item.expenseDate),
+      expenseDateIso: item.expenseDate.toISOString(),
+    })),
+  };
+}
+
+export async function createKasirExpense(formData: FormData) {
+  const { resolveKasirSessionContext } = await import("@/lib/kasir-context");
+  const { parseCurrencyValue } = await import("@/lib/currency");
+  const { dailyExpenseSchema } = await import("@/lib/validations");
+  const { parseExpenseDateInput } = await import("@/lib/expenses");
+
+  const kasirCtx = await resolveKasirSessionContext();
+  if (!kasirCtx.employee || !kasirCtx.resolvedOutletId) {
+    return { error: "Sesi kasir atau outlet tidak ditemukan" };
+  }
+
+  const parsedAmount = parseCurrencyValue(formData.get("amount"));
+  const raw = {
+    description: (formData.get("description") as string) ?? "",
+    amount: parsedAmount ?? 0,
+    outletId: kasirCtx.resolvedOutletId,
+    receiptUrl: ((formData.get("receiptUrl") as string) || "").trim() || null,
+    expenseDate: ((formData.get("expenseDate") as string) || "").trim() || undefined,
+  };
+
+  const parsed = dailyExpenseSchema.safeParse(raw);
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0].message };
+  }
+
+  await prisma.dailyExpense.create({
+    data: {
+      businessId: kasirCtx.employee.businessId,
+      outletId: kasirCtx.resolvedOutletId,
+      employeeId: kasirCtx.employee.id,
+      createdById: kasirCtx.employee.userId ?? null,
+      description: parsed.data.description,
+      amount: parsed.data.amount,
+      receiptUrl: parsed.data.receiptUrl || null,
+      expenseDate: parseExpenseDateInput(parsed.data.expenseDate),
+    },
+  });
+
+  return { success: true };
+}
+
+export async function deleteKasirExpense(id: string) {
+  const { resolveKasirSessionContext } = await import("@/lib/kasir-context");
+  const kasirCtx = await resolveKasirSessionContext();
+  if (!kasirCtx.employee || !kasirCtx.resolvedOutletId) {
+    return { error: "Sesi kasir tidak valid" };
+  }
+
+  const existing = await prisma.dailyExpense.findFirst({
+    where: {
+      id,
+      businessId: kasirCtx.employee.businessId,
+      outletId: kasirCtx.resolvedOutletId,
+    },
+    select: { id: true },
+  });
+  if (!existing) {
+    return { error: "Data pengeluaran tidak ditemukan" };
+  }
+
+  await prisma.dailyExpense.delete({ where: { id } });
+  return { success: true };
 }

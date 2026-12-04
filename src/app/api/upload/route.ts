@@ -1,13 +1,16 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { resolveKasirSessionContext } from "@/lib/kasir-context";
 import { resolveUploadDir } from "@/lib/uploads";
 import { randomUUID } from "crypto";
 import fs from "fs/promises";
 import path from "path";
 
 export async function POST(req: Request) {
-  const session = await auth();
-  if (!session?.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const [session, kasirCtx] = await Promise.all([auth(), resolveKasirSessionContext()]);
+  if (!session?.user && !kasirCtx.employee) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
 
   try {
     const formData = await req.formData();

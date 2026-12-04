@@ -11,9 +11,9 @@ interface KasirNavbarProps {
   kasirName: string;
   outletName: string;
   sessionOpenedAt: Date;
-  activeTab: "pos" | "history";
+  activeTab: "pos" | "history" | "expenses";
   isSessionMode?: boolean;
-  onTabChange: (tab: "pos" | "history") => void;
+  onTabChange: (tab: "pos" | "history" | "expenses") => void;
   onCloseShift: () => void;
 }
 
@@ -68,14 +68,14 @@ export function KasirNavbar({
   const elapsedStr = `${String(elapsedHours).padStart(2, "0")}:${String(elapsedMinutes).padStart(2, "0")}`;
 
   return (
-    <header className="h-16 bg-white border-b border-slate-200 px-6 flex items-center justify-between flex-shrink-0 z-40 relative shadow-sm">
+    <header className="h-16 bg-white border-b border-slate-200 px-3 sm:px-6 flex items-center justify-between gap-3 flex-shrink-0 z-40 relative shadow-sm">
       {/* Left: Brand + Nav Tabs */}
-      <div className="flex items-center gap-6">
-        <div className="flex items-center gap-2">
+      <div className="flex items-center gap-3 sm:gap-6 min-w-0">
+        <div className="flex items-center gap-2 shrink-0">
           <div className="w-8 h-8 rounded-lg bg-emerald-500 flex items-center justify-center text-white font-bold text-sm shadow-sm shadow-emerald-100">
             <Store className="w-4 h-4" />
           </div>
-          <div>
+          <div className="hidden sm:block">
             <h1 className="text-xs font-extrabold tracking-wider text-slate-800 uppercase leading-none">
               {outletName}
             </h1>
@@ -85,13 +85,13 @@ export function KasirNavbar({
           </div>
         </div>
 
-        <div className="h-6 w-[1px] bg-slate-200" />
+        <div className="hidden sm:block h-6 w-[1px] bg-slate-200" />
 
         {/* Nav Tabs */}
-        <nav className="flex gap-1.5 bg-slate-100 p-0.5 rounded-xl border border-slate-200">
+        <nav className="flex gap-1 bg-slate-100 p-0.5 rounded-xl border border-slate-200 overflow-x-auto">
           <button
             onClick={() => onTabChange("pos")}
-            className={`text-xs font-bold px-4 py-2 rounded-lg transition-all cursor-pointer ${
+            className={`text-xs font-bold px-3 sm:px-4 py-2 rounded-lg transition-all whitespace-nowrap cursor-pointer ${
               activeTab === "pos"
                 ? "bg-white text-slate-800 shadow-sm"
                 : "text-slate-500 hover:text-slate-800"
@@ -102,7 +102,7 @@ export function KasirNavbar({
           </button>
           <button
             onClick={() => onTabChange("history")}
-            className={`text-xs font-bold px-4 py-2 rounded-lg transition-all cursor-pointer ${
+            className={`text-xs font-bold px-3 sm:px-4 py-2 rounded-lg transition-all whitespace-nowrap cursor-pointer ${
               activeTab === "history"
                 ? "bg-white text-slate-800 shadow-sm"
                 : "text-slate-500 hover:text-slate-800"
@@ -111,13 +111,24 @@ export function KasirNavbar({
           >
             Riwayat Transaksi
           </button>
+          <button
+            onClick={() => onTabChange("expenses")}
+            className={`text-xs font-bold px-3 sm:px-4 py-2 rounded-lg transition-all whitespace-nowrap cursor-pointer ${
+              activeTab === "expenses"
+                ? "bg-white text-slate-800 shadow-sm"
+                : "text-slate-500 hover:text-slate-800"
+            }`}
+            type="button"
+          >
+            Pengeluaran
+          </button>
         </nav>
       </div>
 
       {/* Right: Clock, Online, Profile */}
-      <div className="flex items-center gap-5">
+      <div className="flex items-center gap-3 sm:gap-5 shrink-0">
         {/* Realtime clock */}
-        <div className="text-right flex flex-col justify-center border-r border-slate-200 pr-5 h-8">
+        <div className="hidden lg:flex text-right flex-col justify-center border-r border-slate-200 pr-5 h-8">
           <div className="text-xs font-extrabold text-slate-800 font-mono flex items-center gap-1.5 justify-end">
             <Clock className="w-3.5 h-3.5 text-slate-400" /> {formattedTime}
           </div>

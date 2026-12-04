@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react"
 import { updateReceiptTemplate } from "@/actions/settings"
+import { resolvePreviewImageUrl } from "@/lib/image-url"
 import type { BusinessSettings } from "@prisma/client"
 
 type Business = {
@@ -143,7 +144,12 @@ function ReceiptPreview({
         {showLogo && logoUrl && (
           <div className="mb-2 flex justify-center">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={logoUrl} alt="Logo" className="w-12 h-12 object-contain grayscale" />
+            <img
+              src={resolvePreviewImageUrl(logoUrl) ?? logoUrl}
+              alt="Logo"
+              referrerPolicy="no-referrer"
+              className="w-12 h-12 object-contain grayscale"
+            />
           </div>
         )}
         {header1 && <div className="font-bold">{center(header1)}</div>}

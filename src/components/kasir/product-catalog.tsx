@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { Search, ChevronLeft, Layers, Plus, ShoppingBag, X } from "lucide-react";
 import type { PosProduct } from "@/actions/kasir";
+import { emitToast } from "@/components/ui/toast-provider";
+import { resolvePreviewImageUrl } from "@/lib/image-url";
 
 interface ProductCatalogProps {
   products: PosProduct[];
@@ -48,6 +50,14 @@ export function ProductCatalog({
   });
 
   const handleProductClick = (product: PosProduct) => {
+    if (product.trackStock && (product.stockQuantity ?? 0) <= 0) {
+      emitToast({
+        title: "Stok Habis",
+        description: `${product.name} sedang habis pada outlet ini.`,
+        tone: "error",
+      });
+      return;
+    }
     if (product.hasVariants || product.hasTopping) {
       setPickerProduct(product);
       setSelectedVariantId(product.variants[0]?.id || null);
@@ -108,7 +118,7 @@ export function ProductCatalog({
   return (
     <div className="space-y-4 h-full flex flex-col">
       {/* Top action row */}
-      <div className="flex items-center gap-3 bg-white p-3 rounded-xl border border-slate-100 shadow-sm flex-shrink-0">
+      <div className="flex flex-wrap items-center gap-3 bg-white p-3 rounded-xl border border-slate-100 shadow-sm flex-shrink-0">
         <button
           onClick={onBackToTables}
           className="p-2.5 hover:bg-slate-50 border border-slate-200 text-slate-600 rounded-xl transition-colors cursor-pointer flex items-center justify-center gap-1.5 font-semibold text-xs"
@@ -118,7 +128,7 @@ export function ProductCatalog({
           <ChevronLeft className="w-4 h-4" /> Denah Meja
         </button>
 
-        <div className="h-6 w-[1px] bg-slate-200" />
+        <div className="hidden sm:block h-6 w-[1px] bg-slate-200" />
 
         {/* Active Table Badge */}
         <div className="flex items-center gap-2">
@@ -129,15 +139,25 @@ export function ProductCatalog({
         </div>
 
         {/* Search Input */}
-        <div className="relative flex-1">
+        <div className="relative flex-1 min-w-[200px]">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             placeholder="Cari menu makanan atau minuman..."
-            className="w-full bg-slate-50 border border-slate-200 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 focus:bg-white text-xs pl-9 pr-4 py-2.5 rounded-xl transition-all outline-none"
+            className="w-full bg-slate-50 border border-slate-200 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 focus:bg-white text-xs pl-9 pr-8 py-2.5 rounded-xl transition-all outline-none"
           />
+          {searchTerm && (
+            <button
+              type="button"
+              onClick={() => setSearchTerm("")}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-200/70 cursor-pointer"
+              aria-label="Hapus pencarian"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
       </div>
 
@@ -171,61 +191,90 @@ export function ProductCatalog({
       </div>
 
       {/* Products Grid */}
-      <div className="flex-1 overflow-y-auto pr-1 pb-4">
-        <div className="grid grid-cols-3 gap-3.5">
-          {filteredProducts.map((product) => (
-            <button
-              key={product.id}
-              onClick={() => handleProductClick(product)}
-              className="group bg-white rounded-2xl border border-slate-200/80 overflow-hidden shadow-sm hover:shadow-md hover:border-blue-300 transition-all cursor-pointer flex flex-col justify-between h-56 text-left"
-              type="button"
-            >
-              {/* Product Image */}
-              <div className="relative h-28 w-full overflow-hidden bg-slate-100 flex-shrink-0">
-                {product.image ? (
-                  <img
-                    src={product.image}
-                    alt={product.name}
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                    referrerPolicy="no-referrer"
-                    loading="lazy"
-                  />
-                ) : (
-                  <div className="w-full h-full flex items-center justify-center">
-                    <ShoppingBag className="w-8 h-8 text-slate-300" />
+      <div className="flex-1 overflow-y-auto pr-1 pb-20 lg:pb-4">
+        <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3.5">
+          {filteredProducts.map((product) => {
+            const stockQty = product.stockQuantity ?? 0;
+            const isOutOfStock = product.trackStock && stockQty <= 0;
+            const isLowStock = product.trackStock && stockQty > 0 && stockQty <= 24;
+
+            return (
+              <button
+                key={product.id}
+                onClick={() => handleProductClick(product)}
+                className={`group bg-white rounded-2xl border overflow-hidden shadow-sm transition-all flex flex-col justify-between h-52 text-left ${
+                  isOutOfStock
+                    ? "border-rose-200 opacity-65 cursor-not-allowed"
+                    : "border-slate-200/80 hover:shadow-md hover:border-blue-300 cursor-pointer"
+                }`}
+                type="button"
+              >
+                {/* Product Image */}
+                <div className="relative h-24 w-full overflow-hidden bg-slate-100 flex-shrink-0">
+                  {product.image ? (
+                    <img
+                      src={resolvePreviewImageUrl(product.image) ?? product.image}
+                      alt={product.name}
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      referrerPolicy="no-referrer"
+                      loading="lazy"
+                    />
+                  ) : (
+                    <div className="w-full h-full flex items-center justify-center">
+                      <ShoppingBag className="w-8 h-8 text-slate-300" />
+                    </div>
+                  )}
+                  {product.categoryName && (
+                    <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md bg-slate-900/70 backdrop-blur-md text-[9px] font-bold text-white uppercase tracking-wider">
+                      {product.categoryName}
+                    </span>
+                  )}
+                  {product.hasVariants && (
+                    <span className="absolute top-2.5 right-2.5 px-1.5 py-0.5 rounded-md bg-blue-600/90 text-[9px] font-bold text-white">
+                      Varian
+                    </span>
+                  )}
+                  {product.trackStock && (
+                    <span
+                      className={`absolute bottom-2 right-2 px-2 py-0.5 rounded-md text-[10px] font-bold shadow-xs ${
+                        isOutOfStock
+                          ? "bg-rose-600 text-white"
+                          : isLowStock
+                            ? "bg-amber-500 text-white"
+                            : "bg-slate-900/75 text-white backdrop-blur-sm"
+                      }`}
+                    >
+                      {isOutOfStock ? "Habis" : `Stok ${stockQty}`}
+                    </span>
+                  )}
+                </div>
+
+                {/* Product Content */}
+                <div className="p-3.5 flex flex-col justify-between flex-1">
+                  <div>
+                    <h3 className="text-xs font-bold text-slate-800 line-clamp-2 leading-snug group-hover:text-blue-700 transition-colors">
+                      {product.name}
+                    </h3>
                   </div>
-                )}
-                {product.categoryName && (
-                  <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md bg-slate-900/70 backdrop-blur-md text-[9px] font-bold text-white uppercase tracking-wider">
-                    {product.categoryName}
-                  </span>
-                )}
-                {product.hasVariants && (
-                  <span className="absolute top-2.5 right-2.5 px-1.5 py-0.5 rounded-md bg-blue-600/90 text-[9px] font-bold text-white">
-                    Varian
-                  </span>
-                )}
-              </div>
 
-              {/* Product Content */}
-              <div className="p-3.5 flex flex-col justify-between flex-1">
-                <div>
-                  <h3 className="text-xs font-bold text-slate-800 line-clamp-2 leading-snug group-hover:text-blue-700 transition-colors">
-                    {product.name}
-                  </h3>
+                  <div className="flex items-center justify-between mt-2 pt-2 border-t border-slate-100">
+                    <span className="text-xs font-extrabold text-slate-900 font-mono">
+                      {formatCurrency(product.basePrice)}
+                    </span>
+                    <span
+                      className={`w-7 h-7 rounded-lg flex items-center justify-center transition-all ${
+                        isOutOfStock
+                          ? "bg-rose-50 text-rose-400"
+                          : "bg-blue-50 group-hover:bg-blue-600 text-blue-600 group-hover:text-white"
+                      }`}
+                    >
+                      <Plus className="w-4 h-4" />
+                    </span>
+                  </div>
                 </div>
-
-                <div className="flex items-center justify-between mt-2 pt-2 border-t border-slate-100">
-                  <span className="text-xs font-extrabold text-slate-900 font-mono">
-                    {formatCurrency(product.basePrice)}
-                  </span>
-                  <span className="w-7 h-7 rounded-lg bg-blue-50 group-hover:bg-blue-600 text-blue-600 group-hover:text-white flex items-center justify-center transition-all">
-                    <Plus className="w-4 h-4" />
-                  </span>
-                </div>
-              </div>
-            </button>
-          ))}
+              </button>
+            );
+          })}
         </div>
 
         {filteredProducts.length === 0 && (

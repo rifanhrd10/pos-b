@@ -4,12 +4,14 @@ import { useEffect, useRef, useState } from "react";
 import { ImageOff, Loader2, RefreshCw, Trash2, UploadCloud } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { compressImageFile, formatFileSize } from "@/lib/image-compress";
+import { resolvePreviewImageUrl } from "@/lib/image-url";
 
 const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp"];
 const MAX_UPLOAD_SIZE_BYTES = 5 * 1024 * 1024;
 const MAX_RAW_COMPRESS_SIZE_BYTES = 20 * 1024 * 1024;
 
 interface DropifyUploadProps {
+  name?: string;
   value: string;
   onChange: (url: string) => void;
   onUploadingChange?: (uploading: boolean) => void;
@@ -35,6 +37,7 @@ function extractFileName(url: string): string {
 }
 
 export function DropifyUpload({
+  name,
   value,
   onChange,
   onUploadingChange,
@@ -193,9 +196,11 @@ export function DropifyUpload({
   }
 
   const displayName = uploadedFileName || extractFileName(value);
+  const previewSrc = resolvePreviewImageUrl(value);
 
   return (
     <div className={cn("space-y-2", className)}>
+      {name ? <input type="hidden" name={name} value={value} /> : null}
       <div
         role="button"
         tabIndex={disabled ? -1 : 0}
@@ -275,8 +280,9 @@ export function DropifyUpload({
               ) : (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
-                  src={value}
+                  src={previewSrc ?? value}
                   alt={previewAlt}
+                  referrerPolicy="no-referrer"
                   onError={() => setPreviewError(true)}
                   className="max-h-48 max-w-full rounded-xl bg-white p-1.5 object-contain shadow-sm ring-1 ring-slate-200/80"
                 />
@@ -291,7 +297,7 @@ export function DropifyUpload({
             >
               <div className="flex min-w-0 items-center gap-2">
                 <span className="truncate font-medium text-slate-700">
-                  {displayName || "Gambar QR Code"}
+                  {displayName || "Gambar tersimpan"}
                 </span>
                 {compressionInfo ? (
                   <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">

@@ -11,6 +11,7 @@ import { CurrencyInput } from "@/components/ui/currency-input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { createProduct, updateProduct } from "@/actions/products";
+import { DropifyUpload } from "@/components/shared/dropify-upload";
 import { getErrorMessage } from "@/lib/errors";
 
 type ProductItemVariant = {
@@ -229,36 +230,19 @@ export function ProductForm({ mode, businessId, product, masterVariants = [], ma
               <Input name="taxRate" type="number" min="0" max="100" step="0.01" defaultValue={product?.taxRate ?? 0} />
             </div>
 
-            <div>
+            <div className="md:col-span-2">
               <label className="mb-1.5 block text-sm font-medium text-slate-700">Gambar Produk</label>
-              <input
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                disabled={isUploading}
-                className="mb-2 block w-full text-sm text-slate-500 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-100 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-slate-700 hover:file:bg-slate-200"
-                onChange={async (event) => {
-                  const picked = event.target.files?.[0];
-                  if (!picked) return;
-                  setIsUploading(true);
-                  try {
-                    const fd = new FormData();
-                    fd.append("file", picked);
-                    const res = await fetch("/api/upload", { method: "POST", body: fd });
-                    const json = (await res.json()) as { success?: boolean; url?: string; error?: string };
-                    if (json.url) {
-                      setImageUrl(json.url);
-                    } else {
-                      setError(json.error ?? "Upload gagal");
-                    }
-                  } catch (err) {
-                    setError(getErrorMessage(err));
-                  } finally {
-                    setIsUploading(false);
-                  }
-                }}
+              <DropifyUpload
+                name="image"
+                value={imageUrl}
+                onChange={setImageUrl}
+                onUploadingChange={setIsUploading}
+                disabled={isPending}
+                compress
+                label="Seret & lepas gambar produk di sini, atau klik untuk upload"
+                hint="Format JPG, PNG, atau WEBP (maks. 5MB — otomatis dikompresi)"
+                previewAlt="Gambar produk"
               />
-              {isUploading && <p className="mb-1 text-xs text-slate-500">Uploading...</p>}
-              <Input name="image" placeholder="https://..." value={imageUrl} onChange={(event) => setImageUrl(event.target.value)} />
             </div>
           </div>
 
@@ -343,7 +327,7 @@ export function ProductForm({ mode, businessId, product, masterVariants = [], ma
             <Button type="button" variant="secondary" onClick={() => router.back()}>
               Batal
             </Button>
-            <Button type="submit" disabled={isPending}>
+            <Button type="submit" disabled={isPending || isUploading}>
               {isPending ? "Menyimpan..." : mode === "create" ? "Simpan Produk" : "Simpan Perubahan"}
             </Button>
           </div>
