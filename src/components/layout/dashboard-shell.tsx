@@ -18,9 +18,9 @@ type PlanInfo = {
 function DashboardFooter() {
   return (
     <footer className="border-t border-slate-200 bg-white px-6 py-4">
-      <div className="flex flex-col gap-2 text-sm text-slate-500 md:flex-row md:items-center md:justify-between">
-        <p>Bayaro Admin Template</p>
-        <p>Dashboard, tabel, form, kalender, kanban, dan komponen UI lengkap dalam satu template.</p>
+      <div className="flex flex-col gap-2 text-xs text-slate-400 md:flex-row md:items-center md:justify-between">
+        <p className="font-medium text-slate-500">Bayaro POS</p>
+        <p>Kelola kasir, inventori, laporan penjualan, dan multi-outlet dalam satu panel.</p>
       </div>
     </footer>
   );

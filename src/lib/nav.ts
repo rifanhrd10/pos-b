@@ -58,7 +58,7 @@ export const navItems: NavItem[] = [
   { href: "/employees", label: "Karyawan", icon: Users, permission: "employees.view" },
   { href: "/outlets", label: "Outlet", icon: Store, permission: "settings.manage" },
   { href: "/tables", label: "Master Meja", icon: Armchair, permission: "outlets.manage" },
-  { href: "/roles", label: "Role & Akses", icon: Shield, permission: "settings.manage" },
+  { href: "/roles", label: "Role & Akses", icon: Shield, permission: "settings.roles" },
   { href: "/settings/business", label: "Profil Bisnis", icon: Building2, permission: "settings.manage" },
   { href: "/settings/tax", label: "Pajak & Service", icon: Percent, permission: "settings.manage" },
   { href: "/settings/receipt", label: "Template Struk", icon: ReceiptText, permission: "settings.manage" },
