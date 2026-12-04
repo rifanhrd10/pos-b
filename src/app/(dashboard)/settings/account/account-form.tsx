@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 import { updateUserProfile, changePassword } from "@/actions/settings"
+import { DropifyUpload } from "@/components/shared/dropify-upload"
 import { Button } from "@/components/ui/button"
 
 interface User {
@@ -20,6 +21,8 @@ export function AccountForm({ user }: AccountFormProps) {
   // Profile section state
   const [profileStatus, setProfileStatus] = useState<{ type: "success" | "error"; message: string } | null>(null)
   const [profileLoading, setProfileLoading] = useState(false)
+  const [avatarUrl, setAvatarUrl] = useState(user.avatar ?? "")
+  const [avatarUploading, setAvatarUploading] = useState(false)
 
   // Password section state
   const [passwordStatus, setPasswordStatus] = useState<{ type: "success" | "error"; message: string } | null>(null)
@@ -117,15 +120,19 @@ export function AccountForm({ user }: AccountFormProps) {
             />
           </div>
 
-          {/* Avatar URL */}
+          {/* Foto Profil */}
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Avatar URL</label>
-            <input
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">Foto Profil</label>
+            <DropifyUpload
               name="avatar"
-              type="text"
-              defaultValue={user.avatar ?? ""}
-              placeholder="https://contoh.com/avatar.png"
-              className="h-10 w-full rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
+              value={avatarUrl}
+              onChange={setAvatarUrl}
+              onUploadingChange={setAvatarUploading}
+              disabled={profileLoading}
+              compress
+              label="Seret & lepas foto profil di sini, atau klik untuk upload"
+              hint="Format JPG, PNG, atau WEBP (maks. 5MB — otomatis dikompresi)"
+              previewAlt="Foto profil"
             />
           </div>
 
@@ -136,7 +143,7 @@ export function AccountForm({ user }: AccountFormProps) {
           )}
 
           <div className="pt-2">
-            <Button type="submit" disabled={profileLoading}>
+            <Button type="submit" disabled={profileLoading || avatarUploading}>
               {profileLoading ? "Menyimpan..." : "Simpan Profil"}
             </Button>
           </div>
