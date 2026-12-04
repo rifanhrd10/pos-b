@@ -10,7 +10,17 @@ export interface ReceiptData {
   header1?: string
   header2?: string
   header3?: string
+  footer?: string
   thankYou?: string
+  showLogo?: boolean
+  showAddress?: boolean
+  showPhone?: boolean
+  showKasir?: boolean
+  logoRaster?: {
+    bytesPerRow: number
+    height: number
+    data: Uint8Array
+  } | null
   // Order info
   orderNumber: string
   createdAt: Date
@@ -91,19 +101,27 @@ export function buildReceipt(data: ReceiptData, paperWidth: PaperWidth = 58): Ui
 
   enc.initialize()
 
-  // --- Header ---
+  // --- Header (matches Admin Panel > Template Struk) ---
+  const titleLine = data.header1 || data.businessName
+  const showAddress = data.showAddress !== false
+  const showPhone = data.showPhone !== false
+  const showKasir = data.showKasir !== false
+  const addressLine = showAddress ? (data.header2 || data.address) : undefined
+  const phoneLine = showPhone ? data.phone : undefined
+
   enc.align('center')
+  if (data.showLogo !== false && data.logoRaster) {
+    enc.rasterImage(data.logoRaster.bytesPerRow, data.logoRaster.height, data.logoRaster.data)
+  }
   enc.bold(true)
   enc.fontSize('double')
-  enc.text(truncate(data.businessName, w)).newline()
+  enc.text(truncate(titleLine, w)).newline()
   enc.fontSize('normal')
   enc.bold(false)
 
-  if (data.outletName) enc.text(data.outletName).newline()
-  if (data.address) enc.text(truncate(data.address, w)).newline()
-  if (data.phone) enc.text(data.phone).newline()
-  if (data.header1) enc.text(truncate(data.header1, w)).newline()
-  if (data.header2) enc.text(truncate(data.header2, w)).newline()
+  if (data.outletName && data.outletName !== titleLine) enc.text(truncate(data.outletName, w)).newline()
+  if (addressLine) enc.text(truncate(addressLine, w)).newline()
+  if (phoneLine) enc.text(truncate(phoneLine, w)).newline()
   if (data.header3) enc.text(truncate(data.header3, w)).newline()
 
   enc.align('left')
@@ -112,7 +130,7 @@ export function buildReceipt(data: ReceiptData, paperWidth: PaperWidth = 58): Ui
   // --- Order info ---
   enc.row('Order', data.orderNumber, w)
   enc.row('Tanggal', formatDate(data.createdAt), w)
-  enc.row('Kasir', data.cashierName, w)
+  if (showKasir) enc.row('Kasir', data.cashierName, w)
   enc.row(
     'Tipe',
     data.orderType === 'DINE_IN' ? 'Makan di Tempat' : 'Bawa Pulang',
@@ -193,6 +211,7 @@ export function buildReceipt(data: ReceiptData, paperWidth: PaperWidth = 58): Ui
   enc.align('center')
   const thanks = data.thankYou ?? 'Terima kasih atas kunjungan Anda!'
   enc.text(thanks).newline()
+  if (data.footer) enc.text(data.footer).newline()
   enc.align('left')
 
   enc.feed(5)  // Extra feed lines untuk Bluetooth printer

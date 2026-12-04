@@ -120,6 +120,23 @@ export class EscPosEncoder {
     return this
   }
 
+  // Print monochrome raster bitmap using GS v 0 0
+  rasterImage(bytesPerRow: number, height: number, data: Uint8Array): this {
+    this.buffer.push(
+      GS,
+      0x76,
+      0x30,
+      0x00,
+      bytesPerRow & 0xff,
+      (bytesPerRow >> 8) & 0xff,
+      height & 0xff,
+      (height >> 8) & 0xff
+    )
+    data.forEach((b) => this.buffer.push(b))
+    this.newline()
+    return this
+  }
+
   // Feed N lines
   feed(lines = 1): this {
     this.buffer.push(ESC, 0x64, lines) // ESC d n
