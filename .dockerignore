@@ -12,6 +12,6 @@ npm-debug.log*
 .vercel
 .superpowers
 docs
-pos-kasir-f&b
-out.css
+prototypes
+scripts
 tsconfig.tsbuildinfo
