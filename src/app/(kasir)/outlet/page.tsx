@@ -1,38 +1,32 @@
-import { auth } from "@/lib/auth";
 import { redirect } from "next/navigation";
-import { getEmployeeByUserId, getAssignedOutlets } from "@/actions/kasir";
-import { getKasirEmployeeId } from "@/lib/outlet-context";
+import { resolveKasirSessionContext } from "@/lib/kasir-context";
 import { OutletSelector } from "./outlet-selector";
 
 export const dynamic = "force-dynamic";
 
 export default async function OutletPage() {
-  const session = await auth();
-  if (!session?.user) redirect("/login");
+  const ctx = await resolveKasirSessionContext();
 
-  const employeeIdFromCookie = await getKasirEmployeeId();
-  const employee = employeeIdFromCookie
-    ? await getEmployeeByUserId(session.user.id as string)
-    : null;
-
-  if (!employee) {
-    redirect("/kasir/pin");
+  if (!ctx.isKasirCookieMode && !ctx.isSessionMode) {
+    redirect("/login");
   }
 
-  const outlets = await getAssignedOutlets(employee.id);
-
-  if (outlets.length === 0) {
-    redirect("/kasir/pin");
+  if (!ctx.employee) {
+    redirect(ctx.isSessionMode ? "/dashboard" : "/kasir/enter");
   }
 
-  if (outlets.length === 1) {
+  if (ctx.outlets.length === 0) {
+    redirect(ctx.isSessionMode ? "/outlets" : "/kasir/enter");
+  }
+
+  if (ctx.outlets.length === 1) {
     redirect("/pos");
   }
 
   return (
     <OutletSelector
-      employeeName={employee.name}
-      outlets={outlets}
+      employeeName={ctx.employee.name}
+      outlets={ctx.outlets}
     />
   );
 }

@@ -1,7 +1,5 @@
-import { auth } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import {
-  getEmployeeByUserId,
   getActiveSession,
   getTables,
   getTableStatuses,
@@ -9,49 +7,32 @@ import {
   getPosCategories,
   getPaymentMethods,
 } from "@/actions/kasir";
-import { getKasirEmployeeId, getKasirOutletId } from "@/lib/outlet-context";
+import { resolveKasirSessionContext } from "@/lib/kasir-context";
 import { prisma } from "@/lib/prisma";
 import { PosClient } from "./pos-client";
 
 export const dynamic = "force-dynamic";
 
 export default async function PosPage() {
-  const employeeId = await getKasirEmployeeId();
-  const outletId = await getKasirOutletId();
+  const ctx = await resolveKasirSessionContext();
 
-  // Try NextAuth session (owner/manager flow)
-  const session = await auth();
-
-  // Mode A: Kasir public cookie (no NextAuth needed)
-  // Mode B: NextAuth session (owner/manager flow)
-  // Kasir cookie takes priority if both exist
-  const isKasirMode = !!(employeeId && outletId);
-  const isSessionMode = !!(session?.user);
-
-  if (!isKasirMode && !isSessionMode) {
-    redirect("/login");
+  if (!ctx.isKasirCookieMode && !ctx.isSessionMode) {
+    redirect("/kasir/enter");
   }
 
-  if (!employeeId || !outletId) {
-    redirect("/kasir/pin");
+  if (!ctx.employee) {
+    redirect(ctx.isSessionMode ? "/dashboard" : "/kasir/enter");
   }
 
-  let employee: { id: string; name: string } | null = null;
-
-  if (isKasirMode) {
-    // Kasir cookie mode: look up employee directly by ID
-    employee = await prisma.employee.findUnique({
-      where: { id: employeeId, isActive: true },
-      select: { id: true, name: true },
-    });
-  } else if (isSessionMode) {
-    // NextAuth session mode: look up employee by userId
-    employee = await getEmployeeByUserId(session!.user!.id as string);
+  if (!ctx.resolvedOutletId) {
+    if (ctx.outlets.length > 1) {
+      redirect("/outlet");
+    }
+    redirect(ctx.isSessionMode ? "/outlets" : "/kasir/enter");
   }
 
-  if (!employee) {
-    redirect("/kasir/pin");
-  }
+  const employeeId = ctx.employee.id;
+  const outletId = ctx.resolvedOutletId;
 
   const activeSession = await getActiveSession(employeeId, outletId);
 
@@ -61,7 +42,7 @@ export default async function PosPage() {
   });
 
   if (!outlet) {
-    redirect("/kasir/pin");
+    redirect(ctx.isSessionMode ? "/outlet" : "/kasir/enter");
   }
 
   const business = await prisma.business.findUnique({
@@ -114,7 +95,7 @@ export default async function PosPage() {
 
   return (
     <PosClient
-      kasirName={employee.name}
+      kasirName={ctx.employee.name}
       outletName={outlet.name}
       businessName={business?.name ?? ""}
       businessAddress={business?.address}
@@ -122,6 +103,7 @@ export default async function PosPage() {
       employeeId={employeeId}
       outletId={outletId}
       businessId={outlet.businessId}
+      isSessionMode={ctx.isSessionMode}
       activeSession={activeSession}
       tables={tables}
       tableStatuses={tableStatuses}

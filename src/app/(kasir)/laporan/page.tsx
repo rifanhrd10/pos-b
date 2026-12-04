@@ -1,32 +1,26 @@
-import { auth } from "@/lib/auth";
 import { redirect } from "next/navigation";
-import { getKasirEmployeeId, getKasirOutletId } from "@/lib/outlet-context";
-import { getActiveSession, getEmployeeByUserId } from "@/actions/kasir";
-import { getBusinessContext } from "@/lib/auth";
+import { getActiveSession } from "@/actions/kasir";
+import { resolveKasirSessionContext } from "@/lib/kasir-context";
 import { LaporanPanel } from "@/components/kasir/laporan-panel";
 
 export const dynamic = "force-dynamic";
 
 export default async function LaporanPage() {
-  const session = await auth();
-  if (!session?.user) redirect("/login");
+  const ctx = await resolveKasirSessionContext();
+  if (!ctx.isKasirCookieMode && !ctx.isSessionMode) {
+    redirect("/kasir/enter");
+  }
+  if (!ctx.employee || !ctx.resolvedOutletId) {
+    redirect(ctx.isSessionMode ? "/outlet" : "/kasir/enter");
+  }
 
-  const employeeId = await getKasirEmployeeId();
-  const outletId = await getKasirOutletId();
-  if (!employeeId || !outletId) redirect("/kasir/pin");
-
-  const ctx = await getBusinessContext(session.user.id!);
-  if (!ctx) redirect("/onboarding/business");
-
-  // get active session
-  const activeSession = await getActiveSession(employeeId, outletId);
+  const activeSession = await getActiveSession(ctx.employee.id, ctx.resolvedOutletId);
   if (!activeSession) redirect("/pos");
 
-  const employee = await getEmployeeByUserId(session.user.id!);
+  const activeOutlet = ctx.outlets.find((o) => o.id === ctx.resolvedOutletId);
 
   return (
     <div className="flex flex-col h-screen bg-slate-900">
-      {/* simple header */}
       <div className="bg-slate-800 border-b border-slate-700 px-6 py-4 flex items-center justify-between">
         <h1 className="text-slate-50 font-bold">Laporan Shift</h1>
         <a
@@ -39,8 +33,8 @@ export default async function LaporanPage() {
       <div className="flex-1 overflow-y-auto p-6">
         <LaporanPanel
           sessionId={activeSession.id}
-          kasirName={employee?.name ?? "Kasir"}
-          outletName={ctx.outletName ?? "Outlet"}
+          kasirName={ctx.employee.name}
+          outletName={activeOutlet?.name ?? "Outlet"}
         />
       </div>
     </div>
