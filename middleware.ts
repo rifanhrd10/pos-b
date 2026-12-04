@@ -13,6 +13,11 @@ export default auth((req) => {
   const { pathname } = req.nextUrl;
   const isLoggedIn = !!req.auth;
 
+  // Public docs (accessible both when logged in and logged out)
+  if (pathname.startsWith("/docs")) {
+    return NextResponse.next();
+  }
+
   // Public routes
   const publicRoutes = ["/login", "/register", "/forgot-password"];
   const isPublicRoute = publicRoutes.some((r) => pathname.startsWith(r));
