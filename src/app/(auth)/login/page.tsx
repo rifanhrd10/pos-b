@@ -34,6 +34,7 @@ export default function LoginPage() {
   };
 
   const handleDemo = async (role: 'admin' | 'kasir' | 'manager') => {
+    if (process.env.NODE_ENV !== "development") return;
     const demoEmail = `${role}@bayaro.id`;
     setEmail(demoEmail);
     setPassword("demo123");
@@ -185,6 +186,7 @@ export default function LoginPage() {
             </button>
           </form>
 
+          {process.env.NODE_ENV === "development" && (
           <div className="mt-6 rounded-2xl border border-outline-variant/60 bg-white/70 p-4 shadow-sm">
             <div className="mb-3 flex items-center justify-between gap-3">
               <div>
@@ -214,6 +216,7 @@ export default function LoginPage() {
               ))}
             </div>
           </div>
+          )}
 
           {/* Kasir Entry */}
           <div className="relative my-6">
