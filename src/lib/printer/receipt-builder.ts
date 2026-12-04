@@ -92,7 +92,28 @@ function formatDate(d: Date): string {
 }
 
 function truncate(str: string, max: number): string {
-  return str.length > max ? str.slice(0, max - 1) + '…' : str
+  if (str.length <= max) return str
+  if (max <= 3) return str.slice(0, max)
+  return str.slice(0, max - 3) + '...'
+}
+
+function wrapLines(str: string, max: number): string[] {
+  const words = str.trim().split(/\s+/).filter(Boolean)
+  if (words.length === 0) return []
+  const lines: string[] = []
+  let current = ''
+  for (const word of words) {
+    if (!current) {
+      current = word.length > max ? word.slice(0, max) : word
+    } else if (current.length + 1 + word.length <= max) {
+      current += ' ' + word
+    } else {
+      lines.push(current)
+      current = word.length > max ? word.slice(0, max) : word
+    }
+  }
+  if (current) lines.push(current)
+  return lines
 }
 
 export function buildReceipt(data: ReceiptData, paperWidth: PaperWidth = 58): Uint8Array {
@@ -115,14 +136,22 @@ export function buildReceipt(data: ReceiptData, paperWidth: PaperWidth = 58): Ui
   }
   enc.bold(true)
   enc.fontSize('double')
-  enc.text(truncate(titleLine, w)).newline()
+  for (const line of wrapLines(titleLine, Math.max(12, Math.floor(w / 2)))) {
+    enc.text(line).newline()
+  }
   enc.fontSize('normal')
   enc.bold(false)
 
-  if (data.outletName && data.outletName !== titleLine) enc.text(truncate(data.outletName, w)).newline()
-  if (addressLine) enc.text(truncate(addressLine, w)).newline()
+  if (data.outletName && data.outletName !== titleLine) {
+    for (const line of wrapLines(data.outletName, w)) enc.text(line).newline()
+  }
+  if (addressLine) {
+    for (const line of wrapLines(addressLine, w)) enc.text(line).newline()
+  }
   if (phoneLine) enc.text(truncate(phoneLine, w)).newline()
-  if (data.header3) enc.text(truncate(data.header3, w)).newline()
+  if (data.header3) {
+    for (const line of wrapLines(data.header3, w)) enc.text(line).newline()
+  }
 
   enc.align('left')
   enc.line('-', w)
@@ -145,8 +174,9 @@ export function buildReceipt(data: ReceiptData, paperWidth: PaperWidth = 58): Ui
     const nameStr = item.variantName
       ? `${item.name} (${item.variantName})`
       : item.name
-    // Item name (truncated to available width)
-    enc.text(truncate(nameStr, w)).newline()
+    for (const line of wrapLines(nameStr, w)) {
+      enc.text(line).newline()
+    }
 
     // Toppings
     if (item.toppings && item.toppings.length > 0) {
@@ -210,8 +240,10 @@ export function buildReceipt(data: ReceiptData, paperWidth: PaperWidth = 58): Ui
   // --- Footer ---
   enc.align('center')
   const thanks = data.thankYou ?? 'Terima kasih atas kunjungan Anda!'
-  enc.text(thanks).newline()
-  if (data.footer) enc.text(data.footer).newline()
+  for (const line of wrapLines(thanks, w)) enc.text(line).newline()
+  if (data.footer) {
+    for (const line of wrapLines(data.footer, w)) enc.text(line).newline()
+  }
   enc.align('left')
 
   enc.feed(5)  // Extra feed lines untuk Bluetooth printer

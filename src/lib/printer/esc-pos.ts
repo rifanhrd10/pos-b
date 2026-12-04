@@ -5,6 +5,17 @@ const GS = 0x1d
 const LF = 0x0a
 // const NUL = 0x00  // reserved for future use
 
+function sanitizeThermalText(str: string): string {
+  return str
+    .replace(/\u2026/g, '...') // U+2026 ellipsis -> ASCII ... (prevents CP437 "Ça" artifact)
+    .replace(/[\u2013\u2014]/g, '-')
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201c\u201d]/g, '"')
+    .replace(/\u00d7/g, 'x')
+    .normalize('NFKD')
+    .replace(/[^\x20-\x7e\n]/g, '')
+}
+
 export class EscPosEncoder {
   private buffer: number[] = []
 
@@ -14,11 +25,12 @@ export class EscPosEncoder {
     return this
   }
 
-  // Print text string (UTF-8 encoded)
+  // Print clean ASCII text string (prevents UTF-8 CP437 garbling on thermal printers)
   text(str: string): this {
-    const encoder = new TextEncoder()
-    const bytes = encoder.encode(str)
-    bytes.forEach((b) => this.buffer.push(b))
+    const clean = sanitizeThermalText(str)
+    for (let i = 0; i < clean.length; i++) {
+      this.buffer.push(clean.charCodeAt(i) & 0xff)
+    }
     return this
   }
 
@@ -133,7 +145,7 @@ export class EscPosEncoder {
       (height >> 8) & 0xff
     )
     data.forEach((b) => this.buffer.push(b))
-    this.newline()
+    this.newline(1)
     return this
   }
 
