@@ -406,26 +406,51 @@ export async function cancelDraftOrder(
 
 // ─── Orders ────────────────────────────────────────────────────
 
-async function generateOrderNumber(outletId: string): Promise<string> {
+async function generateOrderNumber(outletId: string, businessId?: string): Promise<string> {
   const { jakartaDateKey } = await import("@/lib/mobile-shift");
   const dateStr = jakartaDateKey(new Date());
   const yyyymmdd = dateStr.replace(/-/g, "");
-  const prefix = `TRX-${yyyymmdd}-`;
+
+  let template = "TRX-{YYYYMMDD}-{SEQ}";
+  if (businessId) {
+    const settings = await prisma.businessSettings.findUnique({
+      where: { businessId },
+      select: { receiptNumberFormat: true },
+    });
+    if (settings?.receiptNumberFormat?.trim()) {
+      template = settings.receiptNumberFormat.trim();
+    }
+  }
+
+  const withDate = template.replace(/\{YYYYMMDD\}/g, yyyymmdd);
+  const seqToken = "{SEQ}";
+  const seqIdx = withDate.indexOf(seqToken);
+  const prefix = seqIdx >= 0 ? withDate.slice(0, seqIdx) : `${withDate}-`;
+  const suffix = seqIdx >= 0 ? withDate.slice(seqIdx + seqToken.length) : "";
 
   const latestOrder = await prisma.order.findFirst({
     where: {
       outletId,
-      orderNumber: { startsWith: prefix },
+      orderNumber: {
+        startsWith: prefix,
+        ...(suffix ? { endsWith: suffix } : {}),
+      },
     },
     orderBy: { orderNumber: "desc" },
     select: { orderNumber: true },
   });
 
-  const lastSeq = latestOrder
-    ? parseInt(latestOrder.orderNumber.slice(prefix.length), 10) || 0
-    : 0;
+  let lastSeq = 0;
+  if (latestOrder) {
+    const rawMiddle = latestOrder.orderNumber.slice(
+      prefix.length,
+      suffix ? latestOrder.orderNumber.length - suffix.length : undefined
+    );
+    lastSeq = parseInt(rawMiddle, 10) || 0;
+  }
+
   const seq = String(lastSeq + 1).padStart(4, "0");
-  return `${prefix}${seq}`;
+  return `${prefix}${seq}${suffix}`;
 }
 
 export async function getOrCreateDraftOrder(data: {
@@ -455,7 +480,7 @@ export async function getOrCreateDraftOrder(data: {
     if (existing) return { order: existing };
   }
 
-  const orderNumber = await generateOrderNumber(data.outletId);
+  const orderNumber = await generateOrderNumber(data.outletId, data.businessId);
 
   const order = await prisma.order.create({
     data: {
@@ -1357,6 +1382,7 @@ export async function getOrderForReceipt(orderId: string) {
           name: true,
           address: true,
           phone: true,
+          logo: true,
           taxRate: true,
           serviceRate: true,
         },
@@ -1419,8 +1445,9 @@ export async function getOrderForReceipt(orderId: string) {
     order: formattedOrder,
     payment,
     businessName: order.business.name,
-    businessAddress: order.business.address,
-    businessPhone: order.business.phone,
+    businessAddress: order.outlet?.address || order.business.address,
+    businessPhone: order.outlet?.phone || order.business.phone,
+    businessLogo: order.business.logo,
     kasirName: order.employee?.name ?? "Kasir",
     receiptSettings: settings
       ? {

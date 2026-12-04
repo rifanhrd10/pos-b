@@ -1,10 +1,13 @@
 "use client";
 
-import { useState } from "react";
-import { X, Printer, Usb, Bluetooth, CheckCircle2, RefreshCw } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { X, Printer, Usb, Bluetooth, CheckCircle2, RefreshCw, Download } from "lucide-react";
 import { WebSerialPrinter } from "@/lib/printer/web-serial";
 import { WebBluetoothPrinter } from "@/lib/printer/web-bluetooth";
 import { buildReceipt, type ReceiptData, type PaperWidth } from "@/lib/printer/receipt-builder";
+import { loadThermalLogoRaster, renderReceiptToPngDataUrl } from "@/lib/printer/logo-bitmap";
+import { resolvePreviewImageUrl } from "@/lib/image-url";
 
 type OrderWithItems = {
   id: string;
@@ -53,6 +56,7 @@ interface ReceiptModalProps {
   businessName: string;
   businessAddress?: string | null;
   businessPhone?: string | null;
+  businessLogo?: string | null;
   kasirName: string;
   receiptSettings?: {
     header1?: string | null;
@@ -66,8 +70,17 @@ interface ReceiptModalProps {
     thankYou?: string | null;
   };
   paperWidth?: PaperWidth;
+  autoPrint?: boolean;
   onPrint?: () => void;
   onClose: () => void;
+}
+
+function formatPaymentLabel(method: string): string {
+  const upper = method.toUpperCase();
+  if (upper === "CASH") return "Tunai";
+  if (upper === "QRIS" || upper === "QRIS_STATIC") return "QRIS";
+  if (upper === "BANK_TRANSFER") return "Transfer Bank";
+  return method;
 }
 
 const formatCurrency = (amount: number) =>
@@ -96,27 +109,55 @@ export function ReceiptModal({
   businessName,
   businessAddress,
   businessPhone,
+  businessLogo,
   kasirName,
   receiptSettings,
   paperWidth: paperWidthProp = 58,
+  autoPrint = false,
   onPrint,
   onClose,
 }: ReceiptModalProps) {
   const [paperWidth, setPaperWidth] = useState<PaperWidth>(paperWidthProp);
   const [isPrinting, setIsPrinting] = useState(false);
   const [printed, setPrinted] = useState(false);
+  const [downloadingPng, setDownloadingPng] = useState(false);
   const [usbToast, setUsbToast] = useState<string | null>(null);
   const [btToast, setBtToast] = useState<string | null>(null);
   const [showBtConfirm, setShowBtConfirm] = useState(false);
+  const [mounted, setMounted] = useState(false);
+  const autoPrintedRef = useRef(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  useEffect(() => {
+    if (!autoPrint || autoPrintedRef.current) return;
+    autoPrintedRef.current = true;
+    const timer = setTimeout(() => {
+      setPrinted(true);
+      onPrint?.();
+      window.print();
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [autoPrint, onPrint]);
 
   const charWidth = paperWidth === 58 ? 32 : 48;
   const divider = "─".repeat(charWidth);
 
-  const header1 = receiptSettings?.header1 || businessName;
-  const header2 = receiptSettings?.header2 ?? businessAddress;
-  const header3 = receiptSettings?.header3 ?? businessPhone;
+  const showLogo = receiptSettings?.showLogo !== false;
+  const showAddress = receiptSettings?.showAddress !== false;
+  const showPhone = receiptSettings?.showPhone !== false;
   const showKasir = receiptSettings?.showKasir !== false;
-  const thankYouMessage = receiptSettings?.thankYou || "Terima kasih atas kunjungan Anda!";
+
+  const logoSrc = showLogo ? resolvePreviewImageUrl(businessLogo) : null;
+  const header1 = receiptSettings?.header1 || businessName;
+  const addressLine = showAddress ? (receiptSettings?.header2 || businessAddress || null) : null;
+  const phoneLine = showPhone ? (businessPhone || null) : null;
+  const header3Line = receiptSettings?.header3 || null;
+  const thankYouMessage = receiptSettings?.thankYou ?? "Terima kasih atas kunjungan Anda!";
+  const footerLine = receiptSettings?.footer || null;
+  const paymentLabel = formatPaymentLabel(payment.method);
 
   const handlePrint = () => {
     setIsPrinting(true);
@@ -125,7 +166,7 @@ export function ReceiptModal({
       setPrinted(true);
       if (onPrint) onPrint();
       window.print();
-    }, 800);
+    }, 300);
   };
 
   const buildReceiptData = (): ReceiptData => ({
@@ -135,7 +176,12 @@ export function ReceiptModal({
     header1: receiptSettings?.header1 ?? undefined,
     header2: receiptSettings?.header2 ?? undefined,
     header3: receiptSettings?.header3 ?? undefined,
+    footer: receiptSettings?.footer ?? undefined,
     thankYou: receiptSettings?.thankYou ?? undefined,
+    showLogo,
+    showAddress,
+    showPhone,
+    showKasir,
     orderNumber: order.orderNumber,
     createdAt: new Date(payment.paidAt),
     cashierName: kasirName,
@@ -161,7 +207,7 @@ export function ReceiptModal({
     totalAmount: order.totalAmount,
     taxRate: order.taxRate ?? 0,
     serviceRate: order.serviceRate ?? 0,
-    paymentMethod: payment.method,
+    paymentMethod: paymentLabel,
     cashEntered: payment.cashEntered ?? undefined,
     changeAmount: payment.changeAmount ?? undefined,
   });
@@ -178,11 +224,35 @@ export function ReceiptModal({
       setTimeout(() => setUsbToast(null), 3000);
       return;
     }
-    const data = buildReceipt(buildReceiptData(), paperWidth);
+    const logoRaster = logoSrc ? await loadThermalLogoRaster(logoSrc) : null;
+    const data = buildReceipt({ ...buildReceiptData(), logoRaster }, paperWidth);
     const ok = await printer.printAndCut(data);
     if (!ok) {
       setUsbToast("Gagal mencetak via USB");
       setTimeout(() => setUsbToast(null), 3000);
+    }
+  };
+
+  const handleDownloadPng = async () => {
+    setDownloadingPng(true);
+    try {
+      const pngUrl = await renderReceiptToPngDataUrl(
+        { ...buildReceiptData(), logoSrc },
+        paperWidth
+      );
+      if (!pngUrl) {
+        setUsbToast("Gagal membentuk gambar struk");
+        setTimeout(() => setUsbToast(null), 3000);
+        return;
+      }
+      const a = document.createElement("a");
+      a.href = pngUrl;
+      a.download = `struk-${order.orderNumber}.png`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    } finally {
+      setDownloadingPng(false);
     }
   };
 
@@ -218,8 +288,9 @@ export function ReceiptModal({
       return;
     }
 
-    // Print
-    const data = buildReceipt(buildReceiptData(), paperWidth);
+    // Print (include monochrome thermal raster bitmap if logo is enabled)
+    const logoRaster = logoSrc ? await loadThermalLogoRaster(logoSrc) : null;
+    const data = buildReceipt({ ...buildReceiptData(), logoRaster }, paperWidth);
     const ok = await printer.print(data);
     if (!ok) {
       setBtToast("Gagal mencetak via Bluetooth");
@@ -240,71 +311,85 @@ export function ReceiptModal({
     <>
       <style>{`
         @media print {
-          body > * { display: none !important; }
-          .receipt-print-area { display: block !important; }
+          body > *:not(.receipt-print-area) { display: none !important; }
+          .receipt-print-area { display: block !important; margin: 0 auto; }
           .no-print { display: none !important; }
         }
         .receipt-print-area { display: none; }
       `}</style>
 
-      {/* Print-only area */}
-      <div className="receipt-print-area">
-        <div style={{ fontFamily: "monospace", fontSize: "12px", width: paperWidth === 58 ? "58mm" : "80mm", padding: "4px" }}>
-          <div style={{ textAlign: "center", fontWeight: "bold" }}>{header1}</div>
-          {header2 && <div style={{ textAlign: "center" }}>{header2}</div>}
-          {header3 && <div style={{ textAlign: "center" }}>{header3}</div>}
-          <div>{divider}</div>
-          <div>No: {order.orderNumber}</div>
-          <div>Tgl: {formatDateTime(payment.paidAt)}</div>
-          {showKasir && <div>Kasir: {kasirName}</div>}
-          <div>
-            Tipe: {order.orderType === "DINE_IN" ? "Dine In" : "Takeaway"}
-            {order.tableName ? ` | Meja: ${order.tableName}` : ""}
-          </div>
-          <div>{divider}</div>
-          {order.items.map((item) => (
-            <div key={item.id}>
-              <div>{item.name}{item.variantName ? ` (${item.variantName})` : ""}</div>
-              <div>{padRow(`  ${item.quantity} x ${formatCurrency(item.price)}`, formatCurrency(item.subtotal), charWidth)}</div>
-              {item.toppings.map((t) => (
-                <div key={t.id}>{padRow(`  + ${t.name}`, formatCurrency(t.price), charWidth)}</div>
+      {/* Print-only area portaled directly under document.body */}
+      {mounted &&
+        createPortal(
+          <div className="receipt-print-area">
+            <div style={{ fontFamily: "monospace", fontSize: "12px", width: paperWidth === 58 ? "58mm" : "80mm", padding: "4px" }}>
+              {logoSrc && (
+                <div style={{ display: "flex", justifyContent: "center", marginBottom: "6px" }}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={logoSrc}
+                    alt="Logo"
+                    referrerPolicy="no-referrer"
+                    style={{ width: "48px", height: "48px", objectFit: "contain", filter: "grayscale(100%)" }}
+                  />
+                </div>
+              )}
+              <div style={{ textAlign: "center", fontWeight: "bold" }}>{header1}</div>
+              {addressLine && <div style={{ textAlign: "center" }}>{addressLine}</div>}
+              {phoneLine && <div style={{ textAlign: "center" }}>{phoneLine}</div>}
+              {header3Line && <div style={{ textAlign: "center" }}>{header3Line}</div>}
+              <div>{divider}</div>
+              <div>No: {order.orderNumber}</div>
+              <div>Tgl: {formatDateTime(payment.paidAt)}</div>
+              {showKasir && <div>Kasir: {kasirName}</div>}
+              <div>
+                Tipe: {order.orderType === "DINE_IN" ? "Dine In" : "Takeaway"}
+                {order.tableName ? ` | Meja: ${order.tableName}` : ""}
+              </div>
+              <div>{divider}</div>
+              {order.items.map((item) => (
+                <div key={item.id}>
+                  <div>{item.name}{item.variantName ? ` (${item.variantName})` : ""}</div>
+                  <div>{padRow(`  ${item.quantity} x ${formatCurrency(item.price)}`, formatCurrency(item.subtotal), charWidth)}</div>
+                  {item.toppings.map((t) => (
+                    <div key={t.id}>{padRow(`  + ${t.name}`, formatCurrency(t.price), charWidth)}</div>
+                  ))}
+                  {item.notes && <div>  * {item.notes}</div>}
+                </div>
               ))}
-              {item.notes && <div>  * {item.notes}</div>}
+              <div>{divider}</div>
+              <div>{padRow("Subtotal:", formatCurrency(order.subtotal), charWidth)}</div>
+              {order.discountAmount > 0 && (
+                <div>{padRow("Diskon:", `-${formatCurrency(order.discountAmount)}`, charWidth)}</div>
+              )}
+              {order.taxAmount > 0 && (
+                <div>{padRow(`Pajak${order.taxRate ? ` (${order.taxRate}%)` : ""}:`, `+${formatCurrency(order.taxAmount)}`, charWidth)}</div>
+              )}
+              {order.serviceAmount > 0 && (
+                <div>{padRow(`Service${order.serviceRate ? ` (${order.serviceRate}%)` : ""}:`, `+${formatCurrency(order.serviceAmount)}`, charWidth)}</div>
+              )}
+              <div>{divider}</div>
+              <div style={{ fontWeight: "bold" }}>{padRow("TOTAL:", formatCurrency(order.totalAmount), charWidth)}</div>
+              <div>{divider}</div>
+              <div>
+                {padRow(
+                  `Bayar (${paymentLabel}):`,
+                  payment.method.toUpperCase() === "CASH" && payment.cashEntered
+                    ? formatCurrency(payment.cashEntered)
+                    : formatCurrency(payment.totalAmount),
+                  charWidth
+                )}
+              </div>
+              {payment.method.toUpperCase() === "CASH" && payment.changeAmount != null && (
+                <div>{padRow("Kembali:", formatCurrency(payment.changeAmount), charWidth)}</div>
+              )}
+              <div>{divider}</div>
+              {thankYouMessage && <div style={{ textAlign: "center" }}>{thankYouMessage}</div>}
+              {footerLine && <div style={{ textAlign: "center" }}>{footerLine}</div>}
             </div>
-          ))}
-          <div>{divider}</div>
-          <div>{padRow("Subtotal:", formatCurrency(order.subtotal), charWidth)}</div>
-          {order.discountAmount > 0 && (
-            <div>{padRow("Diskon:", `-${formatCurrency(order.discountAmount)}`, charWidth)}</div>
-          )}
-          {order.taxAmount > 0 && (
-            <div>{padRow("Pajak:", `+${formatCurrency(order.taxAmount)}`, charWidth)}</div>
-          )}
-          {order.serviceAmount > 0 && (
-            <div>{padRow("Service:", `+${formatCurrency(order.serviceAmount)}`, charWidth)}</div>
-          )}
-          <div>{divider}</div>
-          <div style={{ fontWeight: "bold" }}>{padRow("TOTAL:", formatCurrency(order.totalAmount), charWidth)}</div>
-          <div>{divider}</div>
-          <div>
-            {padRow(
-              `Bayar (${payment.method === "CASH" ? "Cash" : payment.method}):`,
-              payment.method === "CASH" && payment.cashEntered
-                ? formatCurrency(payment.cashEntered)
-                : formatCurrency(payment.totalAmount),
-              charWidth
-            )}
-          </div>
-          {payment.method === "CASH" && payment.changeAmount != null && (
-            <div>{padRow("Kembali:", formatCurrency(payment.changeAmount), charWidth)}</div>
-          )}
-          <div>{divider}</div>
-          <div style={{ textAlign: "center" }}>{thankYouMessage}</div>
-          {receiptSettings?.footer && (
-            <div style={{ textAlign: "center" }}>{receiptSettings.footer}</div>
-          )}
-        </div>
-      </div>
+          </div>,
+          document.body
+        )}
 
       {/* Modal UI */}
       <div className="no-print fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
@@ -325,9 +410,21 @@ export function ReceiptModal({
 
               {/* Header */}
               <div className="text-center space-y-0.5">
+                {logoSrc && (
+                  <div className="mb-2 flex justify-center">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={logoSrc}
+                      alt="Logo"
+                      referrerPolicy="no-referrer"
+                      className="w-12 h-12 object-contain grayscale"
+                    />
+                  </div>
+                )}
                 <h4 className="text-sm font-black text-slate-900 tracking-tight uppercase">{header1}</h4>
-                {header2 && <p className="text-[10px] text-slate-400">{header2}</p>}
-                {header3 && <p className="text-[9px] text-slate-400">{header3}</p>}
+                {addressLine && <p className="text-[10px] text-slate-500">{addressLine}</p>}
+                {phoneLine && <p className="text-[10px] text-slate-500">{phoneLine}</p>}
+                {header3Line && <p className="text-[10px] text-slate-500">{header3Line}</p>}
               </div>
 
               <div className="border-t border-dashed border-slate-300"></div>
@@ -423,7 +520,7 @@ export function ReceiptModal({
                 <div className="flex justify-between">
                   <span>Tipe Bayar:</span>
                   <span className="text-slate-800 font-bold">
-                    {payment.method === "CASH" ? "Tunai" : payment.method}
+                    {paymentLabel}
                   </span>
                 </div>
                 {payment.method === "CASH" && payment.cashEntered != null && (
@@ -445,9 +542,9 @@ export function ReceiptModal({
               <div className="border-t border-dashed border-slate-300"></div>
 
               {/* Footer */}
-              <div className="text-center text-[10px] text-slate-400 space-y-0.5">
+              <div className="text-center text-[10px] text-slate-500 space-y-0.5">
                 <p className="font-semibold">{thankYouMessage}</p>
-                {receiptSettings?.footer && <p className="text-[9px]">{receiptSettings.footer}</p>}
+                {footerLine && <p className="text-[9px] text-slate-400">{footerLine}</p>}
               </div>
             </div>
           </div>
@@ -486,19 +583,31 @@ export function ReceiptModal({
               <div className="text-xs text-rose-600 bg-rose-50 rounded-lg px-3 py-2">{btToast}</div>
             )}
 
-            <button
-              onClick={handlePrint}
-              disabled={isPrinting}
-              className={`w-full py-3 rounded-xl font-bold text-xs flex items-center justify-center gap-2 border transition-all cursor-pointer ${
-                printed
-                  ? "bg-emerald-50 border-emerald-200 text-emerald-700"
-                  : "bg-white hover:bg-slate-50 border-slate-250 text-slate-700 active:scale-95"
-              }`}
-              type="button"
-            >
-              <Printer className="w-4 h-4" />
-              {isPrinting ? "Mencetak..." : printed ? "Struk Berhasil Dicetak!" : "Cetak Struk (Browser)"}
-            </button>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                onClick={handlePrint}
+                disabled={isPrinting}
+                className={`py-3 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 border transition-all cursor-pointer ${
+                  printed
+                    ? "bg-emerald-50 border-emerald-200 text-emerald-700"
+                    : "bg-white hover:bg-slate-50 border-slate-200 text-slate-700 active:scale-95"
+                }`}
+                type="button"
+              >
+                <Printer className="w-4 h-4" />
+                {isPrinting ? "Mencetak..." : printed ? "Dicetak!" : "Cetak Browser"}
+              </button>
+
+              <button
+                onClick={handleDownloadPng}
+                disabled={downloadingPng}
+                className="py-3 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 active:scale-95 transition-all cursor-pointer disabled:opacity-50"
+                type="button"
+              >
+                <Download className="w-4 h-4" />
+                {downloadingPng ? "Membuat..." : "Simpan Gambar"}
+              </button>
+            </div>
 
             {WebSerialPrinter.isSupported() && (
               <button

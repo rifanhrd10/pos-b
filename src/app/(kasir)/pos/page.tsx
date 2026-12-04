@@ -41,7 +41,7 @@ export default async function PosPage() {
 
   const outlet = await prisma.outlet.findUnique({
     where: { id: outletId },
-    select: { name: true, businessId: true },
+    select: { name: true, address: true, phone: true, businessId: true },
   });
 
   if (!outlet) {
@@ -54,6 +54,7 @@ export default async function PosPage() {
       name: true,
       address: true,
       phone: true,
+      logo: true,
       taxRate: true,
       serviceRate: true,
     },
@@ -85,6 +86,7 @@ export default async function PosPage() {
           receiptShowPhone: true,
           receiptShowKasir: true,
           receiptThankYou: true,
+          autoPrintReceipt: true,
         },
       }),
       queryDailyExpenses({
@@ -135,8 +137,10 @@ export default async function PosPage() {
       kasirName={ctx.employee.name}
       outletName={outlet.name}
       businessName={business?.name ?? ""}
-      businessAddress={business?.address}
-      businessPhone={business?.phone}
+      businessAddress={outlet.address || business?.address}
+      businessPhone={outlet.phone || business?.phone}
+      businessLogo={business?.logo}
+      autoPrintReceipt={businessSettings?.autoPrintReceipt ?? false}
       employeeId={employeeId}
       outletId={outletId}
       businessId={outlet.businessId}
