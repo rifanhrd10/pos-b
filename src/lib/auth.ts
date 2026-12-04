@@ -95,20 +95,42 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
   },
 });
 
-// Helper to get business context from session
+// Helper to get business context from session (supports both business owner and assigned employee)
 export async function getBusinessContext(userId: string) {
-  const business = await prisma.business.findFirst({
+  const ownedBusiness = await prisma.business.findFirst({
     where: { ownerId: userId },
     include: { outlets: { where: { isActive: true }, take: 1 } },
   });
 
-  if (!business) return null;
+  if (ownedBusiness) {
+    return {
+      businessId: ownedBusiness.id,
+      businessName: ownedBusiness.name,
+      businessLogo: ownedBusiness.logo,
+      outletId: ownedBusiness.outlets[0]?.id || null,
+      outletName: ownedBusiness.outlets[0]?.name || null,
+      isBusinessOwner: true,
+    };
+  }
+
+  const employee = await prisma.employee.findFirst({
+    where: { userId, isActive: true },
+    include: {
+      business: {
+        include: { outlets: { where: { isActive: true }, take: 1 } },
+      },
+    },
+    orderBy: { createdAt: "asc" },
+  });
+
+  if (!employee?.business) return null;
 
   return {
-    businessId: business.id,
-    businessName: business.name,
-    businessLogo: business.logo,
-    outletId: business.outlets[0]?.id || null,
-    outletName: business.outlets[0]?.name || null,
+    businessId: employee.business.id,
+    businessName: employee.business.name,
+    businessLogo: employee.business.logo,
+    outletId: employee.business.outlets[0]?.id || null,
+    outletName: employee.business.outlets[0]?.name || null,
+    isBusinessOwner: false,
   };
 }

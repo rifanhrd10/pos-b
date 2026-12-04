@@ -24,7 +24,8 @@ export function OutletSwitcher({
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
-  const activeOutlet = outlets.find((o) => o.id === activeOutletId);
+  const singleOutlet = outlets.length === 1 ? outlets[0] : null;
+  const activeOutlet = singleOutlet ?? outlets.find((o) => o.id === activeOutletId);
   const label = activeOutlet?.name ?? "Semua Outlet";
 
   useEffect(() => {
@@ -36,6 +37,15 @@ export function OutletSwitcher({
     document.addEventListener("mousedown", handleClick);
     return () => document.removeEventListener("mousedown", handleClick);
   }, []);
+
+  if (singleOutlet) {
+    return (
+      <div className="inline-flex h-9 items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-3 text-[13px] font-medium text-slate-700">
+        <Store size={15} className="text-slate-500 shrink-0" />
+        <span className="max-w-[160px] truncate">{singleOutlet.name}</span>
+      </div>
+    );
+  }
 
   return (
     <div ref={ref} className="relative">
