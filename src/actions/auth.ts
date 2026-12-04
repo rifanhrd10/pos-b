@@ -1,9 +1,17 @@
 "use server";
 
 import bcrypt from "bcryptjs";
+import { cookies } from "next/headers";
 import { prisma } from "@/lib/prisma";
 import { loginSchema, registerSchema } from "@/lib/validations";
 import { signIn } from "@/lib/auth";
+
+export async function clearKasirSessionCookies() {
+  const store = await cookies();
+  store.delete("bayaro_kasir_employee_id");
+  store.delete("bayaro_kasir_outlet_id");
+  store.delete("bayaro_kasir_business_id");
+}
 
 export async function registerUser(formData: FormData) {
   const raw = {

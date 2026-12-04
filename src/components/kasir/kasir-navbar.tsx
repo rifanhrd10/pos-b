@@ -1,13 +1,18 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { Clock, RefreshCw, Wifi, WifiOff, LogOut, ChevronDown, User, Store } from "lucide-react";
+import Link from "next/link";
+import { signOut } from "next-auth/react";
+import { Clock, Wifi, WifiOff, LogOut, ChevronDown, User, Store, LayoutDashboard } from "lucide-react";
+import { clearKasirSessionCookies } from "@/actions/auth";
+import { signOutKasirPublic } from "@/actions/kasir-public";
 
 interface KasirNavbarProps {
   kasirName: string;
   outletName: string;
   sessionOpenedAt: Date;
   activeTab: "pos" | "history";
+  isSessionMode?: boolean;
   onTabChange: (tab: "pos" | "history") => void;
   onCloseShift: () => void;
 }
@@ -17,6 +22,7 @@ export function KasirNavbar({
   outletName,
   sessionOpenedAt,
   activeTab,
+  isSessionMode = false,
   onTabChange,
   onCloseShift,
 }: KasirNavbarProps) {
@@ -194,16 +200,56 @@ export function KasirNavbar({
                 </div>
 
                 {/* Close shift */}
-                <button
-                  onClick={() => {
-                    setDropdownOpen(false);
-                    onCloseShift();
-                  }}
-                  className="w-full py-2.5 bg-rose-50 hover:bg-rose-100 active:bg-rose-200 border border-rose-200 text-rose-700 text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                  type="button"
-                >
-                  <LogOut className="w-3.5 h-3.5" /> Close Shift & Logout
-                </button>
+                <div className="space-y-2">
+                  <button
+                    onClick={() => {
+                      setDropdownOpen(false);
+                      onCloseShift();
+                    }}
+                    className="w-full py-2.5 bg-rose-50 hover:bg-rose-100 active:bg-rose-200 border border-rose-200 text-rose-700 text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                    type="button"
+                  >
+                    <LogOut className="w-3.5 h-3.5" /> Tutup Shift
+                  </button>
+
+                  {isSessionMode ? (
+                    <>
+                      <Link
+                        href="/dashboard"
+                        onClick={() => setDropdownOpen(false)}
+                        className="w-full py-2.5 bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 transition-colors"
+                      >
+                        <LayoutDashboard className="w-3.5 h-3.5" /> Kembali ke Dashboard
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          setDropdownOpen(false);
+                          try {
+                            await clearKasirSessionCookies();
+                          } catch {
+                            // ignore cleanup error
+                          }
+                          await signOut({ redirectTo: "/login" });
+                        }}
+                        className="w-full py-2 text-slate-500 hover:text-rose-600 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                      >
+                        <LogOut className="w-3.5 h-3.5" /> Keluar Akun
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDropdownOpen(false);
+                        void signOutKasirPublic();
+                      }}
+                      className="w-full py-2 text-slate-500 hover:text-rose-600 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <LogOut className="w-3.5 h-3.5" /> Keluar Kasir
+                    </button>
+                  )}
+                </div>
               </div>
             </>
           )}

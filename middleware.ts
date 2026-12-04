@@ -13,8 +13,17 @@ export default auth((req) => {
   const { pathname } = req.nextUrl;
   const isLoggedIn = !!req.auth;
 
-  // Public docs (accessible both when logged in and logged out)
-  if (pathname.startsWith("/docs")) {
+  // Public docs & kasir public entry
+  if (pathname.startsWith("/docs") || pathname.startsWith("/kasir/enter")) {
+    return NextResponse.next();
+  }
+
+  // Allow public kasir cookie mode on POS & Kasir Laporan routes
+  const hasKasirCookie = Boolean(
+    req.cookies.get("bayaro_kasir_employee_id")?.value &&
+      req.cookies.get("bayaro_kasir_outlet_id")?.value
+  );
+  if (hasKasirCookie && (pathname.startsWith("/pos") || pathname.startsWith("/laporan"))) {
     return NextResponse.next();
   }
 

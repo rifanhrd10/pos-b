@@ -23,6 +23,8 @@ import { cleanseData } from "@/actions/cleansing";
 import { useRouter } from "next/navigation";
 import { useState, useRef, useEffect } from "react";
 import { createPortal } from "react-dom";
+import { signOut } from "next-auth/react";
+import { clearKasirSessionCookies } from "@/actions/auth";
 
 type OutletOption = {
   id: string;
@@ -289,6 +291,7 @@ function UserDropdown({
   const [loading, setLoading] = useState<"seed" | "cleanse" | null>(null);
   const [confirmCleanse, setConfirmCleanse] = useState(false);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
   const [showSeedDialog, setShowSeedDialog] = useState(false);
   const [seedOutletId, setSeedOutletId] = useState(activeOutletId ?? outlets[0]?.id ?? "");
   const [historyDays, setHistoryDays] = useState(30);
@@ -457,17 +460,29 @@ function UserDropdown({
             </p>
             <div className="mt-8 flex items-center gap-3">
               <button
+                type="button"
+                disabled={loggingOut}
                 onClick={() => setShowLogoutConfirm(false)}
-                className="flex-1 rounded-xl px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-100 transition-colors"
+                className="flex-1 rounded-xl px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-100 transition-colors disabled:opacity-50"
               >
                 Batal
               </button>
-              <a
-                href="/login"
-                className="flex-1 rounded-xl bg-red-600 px-4 py-2.5 text-center text-sm font-semibold text-white hover:bg-red-700 transition-colors shadow-sm shadow-red-200"
+              <button
+                type="button"
+                disabled={loggingOut}
+                onClick={async () => {
+                  setLoggingOut(true);
+                  try {
+                    await clearKasirSessionCookies();
+                  } catch {
+                    // ignore cookie cleanup error
+                  }
+                  await signOut({ redirectTo: "/login" });
+                }}
+                className="flex-1 rounded-xl bg-red-600 px-4 py-2.5 text-center text-sm font-semibold text-white hover:bg-red-700 transition-colors shadow-sm shadow-red-200 disabled:opacity-60"
               >
-                Ya, Keluar
-              </a>
+                {loggingOut ? "Keluar..." : "Ya, Keluar"}
+              </button>
             </div>
           </div>
         </div>

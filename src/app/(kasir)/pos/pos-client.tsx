@@ -1,7 +1,10 @@
 "use client";
 import { useState, useTransition, useCallback } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ShieldCheck, ArrowRight } from "lucide-react";
+import { ShieldCheck, ArrowRight, ArrowLeft, LogOut } from "lucide-react";
+import { clearKasirSessionCookies } from "@/actions/auth";
+import { signOutKasirPublic } from "@/actions/kasir-public";
 import { KasirNavbar } from "@/components/kasir/kasir-navbar";
 import { ShiftModal } from "@/components/kasir/shift-modal";
 import { TableSelection } from "@/components/kasir/table-selection";
@@ -63,6 +66,7 @@ interface PosClientProps {
   employeeId: string;
   outletId: string;
   businessId: string;
+  isSessionMode?: boolean;
   activeSession: { id: string; openedAt: Date } | null;
   tables: Array<{ id: string; name: string; capacity: number }>;
   tableStatuses: Array<{
@@ -104,6 +108,7 @@ export function PosClient({
   employeeId,
   outletId,
   businessId,
+  isSessionMode = false,
   activeSession,
   tables,
   tableStatuses,
@@ -314,7 +319,7 @@ export function PosClient({
     });
   };
 
-  const handleShiftSuccess = (newSessionId?: string) => {
+  const handleShiftSuccess = async (newSessionId?: string) => {
     if (shiftModalMode === "open" && newSessionId) {
       setSessionId(newSessionId);
       setSessionOpenedAt(new Date());
@@ -322,7 +327,16 @@ export function PosClient({
       router.refresh();
     } else if (shiftModalMode === "close") {
       setShowShiftModal(false);
-      router.push("/kasir/pin");
+      if (isSessionMode) {
+        try {
+          await clearKasirSessionCookies();
+        } catch {
+          // ignore cleanup error
+        }
+        router.push("/dashboard");
+      } else {
+        await signOutKasirPublic();
+      }
     }
   };
 
@@ -378,6 +392,7 @@ export function PosClient({
           outletName={outletName}
           sessionOpenedAt={sessionOpenedAt}
           activeTab={activeTab}
+          isSessionMode={isSessionMode}
           onTabChange={handleTabChange}
           onCloseShift={handleCloseShift}
         />
@@ -408,6 +423,23 @@ export function PosClient({
               >
                 Buka Shift Sekarang <ArrowRight className="w-4 h-4" />
               </button>
+
+              {isSessionMode ? (
+                <Link
+                  href="/dashboard"
+                  className="w-full py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs rounded-xl transition-all flex items-center justify-center gap-1.5"
+                >
+                  <ArrowLeft className="w-4 h-4" /> Kembali ke Dashboard
+                </Link>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void signOutKasirPublic()}
+                  className="w-full py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <LogOut className="w-4 h-4" /> Keluar Kasir
+                </button>
+              )}
             </div>
           </div>
         ) : activeTab === "pos" ? (

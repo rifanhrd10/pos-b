@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { createPortal } from "react-dom";
+import { signOut } from "next-auth/react";
 
 const ITADMIN_NAV = [
   { href: "/itadmin/dashboard", label: "Overview", icon: LayoutDashboard },
@@ -155,17 +156,19 @@ function ITAdminSidebarContent({
             </p>
             <div className="mt-8 flex items-center gap-3">
               <button
+                type="button"
                 onClick={() => setShowLogoutConfirm(false)}
                 className="flex-1 rounded-xl px-4 py-3 text-sm font-bold text-slate-600 bg-slate-50 border border-slate-200 hover:bg-slate-100 transition-colors"
               >
                 Batal
               </button>
-              <a
-                href="/login"
+              <button
+                type="button"
+                onClick={() => void signOut({ redirectTo: "/login" })}
                 className="flex-1 rounded-xl bg-rose-600 px-4 py-3 text-center text-sm font-bold text-white hover:bg-rose-700 transition-all shadow-md shadow-rose-200 hover:shadow-lg"
               >
                 Ya, Keluar
-              </a>
+              </button>
             </div>
           </div>
         </div>

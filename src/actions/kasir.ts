@@ -1055,7 +1055,7 @@ export async function submitPinAndGetRedirect(
     await setKasirOutletCookie(outlets[0].id);
     return { ok: true, redirectTo: "/pos" };
   }
-  return { ok: true, redirectTo: "/kasir/enter/outlets" };
+  return { ok: true, redirectTo: "/outlet" };
 }
 
 export async function selectKasirOutlet(
