@@ -40,10 +40,11 @@ export function OutletSwitcher({
   return (
     <div ref={ref} className="relative">
       <button
+        type="button"
         onClick={() => setOpen(!open)}
-        className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 text-[13px] font-medium text-slate-700 shadow-sm transition hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+        className="inline-flex h-9 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-[13px] font-medium text-slate-700 transition hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
       >
-        <Store size={16} className="text-slate-500" />
+        <Store size={15} className="text-slate-500" />
         <span className="max-w-[140px] truncate">{label}</span>
         <ChevronDown size={14} className={cn("text-slate-400 transition", open && "rotate-180")} />
       </button>

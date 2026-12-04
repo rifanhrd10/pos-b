@@ -14,6 +14,7 @@ import {
   Activity,
   Sparkles,
   ShieldCheck,
+  ChevronDown,
 } from "lucide-react";
 import { OutletSwitcher } from "@/components/shared/outlet-switcher";
 import { switchActiveOutlet } from "@/actions/outlets";
@@ -52,6 +53,7 @@ const DEMO_VOLUMES = [
 export function Topbar({
   userName,
   userRole,
+  businessName,
   outletName,
   collapsed,
   outlets,
@@ -61,6 +63,7 @@ export function Topbar({
 }: {
   userName: string;
   userRole: string;
+  businessName?: string;
   outletName: string;
   collapsed: boolean;
   outlets: OutletOption[];
@@ -85,44 +88,30 @@ export function Topbar({
   const today = new Intl.DateTimeFormat("id-ID", {
     weekday: "long",
     day: "2-digit",
-    month: "long",
+    month: "short",
     year: "numeric",
   }).format(new Date());
-  const subscriptionEndDate = plan?.status === "trial" ? plan?.trialEndsAt : plan?.currentPeriodEnd;
-  const subscriptionLabel = subscriptionEndDate
-    ? `${plan?.status === "trial" ? "Trial" : "Subscription"} berakhir: ${new Intl.DateTimeFormat("id-ID", { day: "2-digit", month: "long", year: "numeric" }).format(new Date(subscriptionEndDate))}`
-    : null;
 
   return (
-    <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
-      <div className="flex min-w-0 flex-1 items-center gap-3">
+    <div className="flex items-center justify-between gap-3">
+      <div className="flex min-w-0 items-center gap-3">
         <button
           type="button"
           onClick={onToggleSidebar}
-          className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-slate-200 bg-white text-slate-700 transition hover:bg-slate-50"
+          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 hover:text-slate-900"
           aria-label={collapsed ? "Tampilkan sidebar" : "Minimalkan sidebar"}
         >
-          {collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+          {collapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
         </button>
-        <div>
-          <p className="text-lg font-semibold text-slate-900">Bayaro Admin</p>
-          <p className="text-sm text-slate-500">Panel administrasi template</p>
+        <div className="min-w-0">
+          <p className="truncate text-sm font-semibold text-slate-900">
+            {businessName || "Bayaro"}
+          </p>
+          <p className="hidden text-xs text-slate-400 sm:block">{today}</p>
         </div>
       </div>
-      <div className="flex flex-wrap items-center gap-3 xl:justify-end">
-        
-        {/* Date / Time (Minimalist) */}
-        <div className="hidden items-center gap-3 lg:flex">
-          <p className="text-[13px] font-medium text-slate-500">{today}</p>
-          {subscriptionLabel ? (
-            <>
-              <div className="h-4 w-px bg-slate-300/60" />
-              <p className="max-w-[280px] truncate text-[13px] font-semibold text-slate-700">{subscriptionLabel}</p>
-            </>
-          ) : null}
-          <div className="h-4 w-px bg-slate-300/60" />
-        </div>
 
+      <div className="flex shrink-0 items-center gap-2">
         <PlanDropdown plan={plan} />
 
         <OutletSwitcher
@@ -130,8 +119,6 @@ export function Topbar({
           activeOutletId={activeOutletId}
           onSwitch={handleSwitch}
         />
-        
-        <div className="hidden h-4 w-px bg-slate-300/60 sm:block" />
 
         <UserDropdown
           userName={userName}
@@ -203,13 +190,13 @@ function PlanDropdown({ plan }: { plan?: PlanInfo | null }) {
       <button
         type="button"
         onClick={() => setOpen(!open)}
-        className={`inline-flex h-10 items-center gap-2 rounded-xl border px-3 text-sm font-semibold transition hover:opacity-80 ${PLAN_COLORS[planName] || PLAN_COLORS.starter}`}
+        className={`inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-[13px] font-semibold transition hover:opacity-85 ${PLAN_COLORS[planName] || PLAN_COLORS.starter}`}
       >
         <Crown size={14} />
         <span className="hidden sm:inline">{displayName}</span>
         {status === "trial" && (
           <span className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${isTrialExpired ? "bg-rose-100 text-rose-600" : "bg-orange-100 text-orange-600"}`}>
-            {isTrialExpired ? "TRIAL HABIS" : "TRIAL"}
+            {isTrialExpired ? "HABIS" : "TRIAL"}
           </span>
         )}
       </button>
@@ -364,26 +351,31 @@ function UserDropdown({
   }
 
   return (
-    <div ref={ref} className="relative flex items-center gap-3">
-      <button 
+    <div ref={ref} className="relative">
+      <button
         type="button"
         onClick={() => { setOpen(!open); setConfirmCleanse(false); }}
-        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-slate-900 font-semibold text-white shadow-sm transition hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
+        className="inline-flex h-9 items-center gap-2 rounded-xl border border-slate-200 bg-white pl-1.5 pr-2.5 text-left transition hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
         title="Menu Profil"
       >
-        {userName.charAt(0).toUpperCase()}
+        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-900 text-xs font-semibold text-white">
+          {userName.charAt(0).toUpperCase()}
+        </span>
+        <span className="hidden max-w-[120px] truncate text-[13px] font-medium text-slate-800 md:inline">
+          {userName}
+        </span>
+        <ChevronDown size={14} className={`hidden text-slate-400 transition md:inline ${open ? "rotate-180" : ""}`} />
       </button>
-      <div className="hidden text-left md:block">
-        <p className="text-sm font-semibold text-slate-900">{userName}</p>
-        <p className="text-[11px] font-medium text-slate-500">{userRole}</p>
-      </div>
 
       {open && (
         <div className="absolute right-0 top-full z-50 mt-2 w-72 rounded-xl border border-slate-200 bg-white py-1.5 shadow-lg animate-in fade-in slide-in-from-top-2">
           {/* User Info */}
           <div className="border-b border-slate-100 px-4 py-3">
             <p className="text-[10px] font-semibold uppercase tracking-widest text-slate-400">Login sebagai</p>
-            <p className="mt-0.5 truncate text-sm font-medium text-slate-900">{userName}</p>
+            <div className="mt-0.5 flex items-center justify-between gap-2">
+              <p className="truncate text-sm font-medium text-slate-900">{userName}</p>
+              <span className="shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">{userRole}</span>
+            </div>
           </div>
           <div className="border-b border-slate-100 px-4 py-3">
             <p className="text-[10px] font-semibold uppercase tracking-widest text-slate-400">Toko Anda</p>

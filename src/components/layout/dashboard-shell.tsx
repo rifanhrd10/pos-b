@@ -53,7 +53,7 @@ export function DashboardShell({
   const [mobileOpen, setMobileOpen] = useState(false);
 
   return (
-    <div className={`min-h-screen bg-transparent transition-[padding] duration-300 ${collapsed ? "lg:pl-[96px]" : "lg:pl-[300px]"}`}>
+    <div className={`min-h-screen bg-transparent transition-[padding] duration-300 ${collapsed ? "lg:pl-[76px]" : "lg:pl-[240px]"}`}>
       <Sidebar
         collapsed={collapsed}
         mobileOpen={mobileOpen}
@@ -64,10 +64,11 @@ export function DashboardShell({
         outletName={outletName}
       />
       <div className="flex min-h-screen min-w-0 flex-col">
-        <div className="sticky top-0 z-30 border-b border-slate-200 bg-[#f7faff]/95 px-4 py-4 backdrop-blur md:px-6">
+        <div className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/90 px-4 py-3 backdrop-blur-md md:px-6">
           <Topbar
             userName={userName}
             userRole={userRole}
+            businessName={businessName}
             outletName={outletName}
             collapsed={collapsed}
             outlets={outlets}
