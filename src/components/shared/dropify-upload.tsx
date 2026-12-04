@@ -3,15 +3,18 @@
 import { useEffect, useRef, useState } from "react";
 import { ImageOff, Loader2, RefreshCw, Trash2, UploadCloud } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { compressImageFile, formatFileSize } from "@/lib/image-compress";
 
 const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp"];
-const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024;
+const MAX_UPLOAD_SIZE_BYTES = 5 * 1024 * 1024;
+const MAX_RAW_COMPRESS_SIZE_BYTES = 20 * 1024 * 1024;
 
 interface DropifyUploadProps {
   value: string;
   onChange: (url: string) => void;
   onUploadingChange?: (uploading: boolean) => void;
   disabled?: boolean;
+  compress?: boolean;
   label?: string;
   hint?: string;
   previewAlt?: string;
@@ -36,6 +39,7 @@ export function DropifyUpload({
   onChange,
   onUploadingChange,
   disabled = false,
+  compress = false,
   label = "Seret & lepas gambar di sini, atau klik untuk pilih file",
   hint = "Format JPG, PNG, atau WEBP (maks. 5MB)",
   previewAlt = "Preview gambar",
@@ -47,9 +51,13 @@ export function DropifyUpload({
   const [error, setError] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState(false);
   const [uploadedFileName, setUploadedFileName] = useState<string | null>(null);
+  const [compressionInfo, setCompressionInfo] = useState<string | null>(null);
 
   useEffect(() => {
     setPreviewError(false);
+    if (!value) {
+      setCompressionInfo(null);
+    }
   }, [value]);
 
   function setUploadingState(next: boolean) {
@@ -70,8 +78,9 @@ export function DropifyUpload({
       return;
     }
 
-    if (file.size > MAX_FILE_SIZE_BYTES) {
-      setError("Ukuran file maksimal 5MB.");
+    const rawLimit = compress ? MAX_RAW_COMPRESS_SIZE_BYTES : MAX_UPLOAD_SIZE_BYTES;
+    if (file.size > rawLimit) {
+      setError(compress ? "Ukuran file awal maksimal 20MB." : "Ukuran file maksimal 5MB.");
       return;
     }
 
@@ -79,8 +88,26 @@ export function DropifyUpload({
     setUploadingState(true);
 
     try {
+      let fileToUpload = file;
+      let nextCompressionInfo: string | null = null;
+
+      if (compress) {
+        const compressed = await compressImageFile(file);
+        fileToUpload = compressed.file;
+        if (compressed.wasCompressed) {
+          nextCompressionInfo = `Terkompresi ${formatFileSize(compressed.originalSize)} → ${formatFileSize(compressed.compressedSize)}`;
+        } else {
+          nextCompressionInfo = `Ukuran ${formatFileSize(compressed.compressedSize)}`;
+        }
+      }
+
+      if (fileToUpload.size > MAX_UPLOAD_SIZE_BYTES) {
+        setError("Ukuran file setelah kompresi masih melebihi 5MB.");
+        return;
+      }
+
       const formData = new FormData();
-      formData.append("file", file);
+      formData.append("file", fileToUpload);
 
       const res = await fetch("/api/upload", {
         method: "POST",
@@ -98,7 +125,8 @@ export function DropifyUpload({
         return;
       }
 
-      setUploadedFileName(file.name);
+      setUploadedFileName(fileToUpload.name);
+      setCompressionInfo(nextCompressionInfo);
       setPreviewError(false);
       onChange(data.url);
     } catch {
@@ -160,6 +188,7 @@ export function DropifyUpload({
     setError(null);
     setPreviewError(false);
     setUploadedFileName(null);
+    setCompressionInfo(null);
     onChange("");
   }
 
@@ -260,9 +289,16 @@ export function DropifyUpload({
                 isDragging ? "bg-indigo-50/95 text-indigo-700" : "text-slate-500",
               )}
             >
-              <span className="truncate font-medium text-slate-700">
-                {displayName || "Gambar QR Code"}
-              </span>
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="truncate font-medium text-slate-700">
+                  {displayName || "Gambar QR Code"}
+                </span>
+                {compressionInfo ? (
+                  <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
+                    {compressionInfo}
+                  </span>
+                ) : null}
+              </div>
               <span className="shrink-0 text-slate-400 group-hover:text-indigo-600">
                 {isDragging ? "Lepas untuk mengganti" : "Seret atau klik untuk ganti"}
               </span>

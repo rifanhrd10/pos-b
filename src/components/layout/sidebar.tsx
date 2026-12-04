@@ -31,20 +31,20 @@ function SidebarContent({ collapsed, permissions, planFeatures, businessName, ou
   const itemMap = new Map(visibleItems.map((item) => [item.href, item]));
 
   return (
-    <div className={cn("flex h-full flex-col bg-[#071a49] pt-4 text-white transition-all duration-300", collapsed ? "px-3 pb-7" : "px-5 pb-7")}>
-      <div className={cn("flex min-h-[60px] items-center", collapsed ? "justify-center" : "justify-start pl-1 ml-[-10px]")}>
+    <div className={cn("flex h-full flex-col bg-[#071a49] pt-3 text-white transition-all duration-300", collapsed ? "px-2.5 pb-6" : "px-3.5 pb-6")}>
+      <div className={cn("flex min-h-[52px] items-center", collapsed ? "justify-center" : "justify-start px-1.5")}>
         <BayaroLogo dark={!collapsed} compact={collapsed} white />
       </div>
 
       {!collapsed && (
-        <div className="mb-6 mt-[-10px] px-2">
-          <div className="flex items-center gap-3 rounded-2xl border border-white/10 bg-white/5 p-3 shadow-sm backdrop-blur-sm transition hover:bg-white/10">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 text-white shadow-inner">
-              <Store size={18} />
+        <div className="mb-4 mt-1 px-1">
+          <div className="flex items-center gap-2.5 rounded-xl border border-white/10 bg-white/5 p-2.5 transition hover:bg-white/10">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-blue-500 to-indigo-600 text-white shadow-inner">
+              <Store size={15} />
             </div>
             <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-              <p className="truncate text-sm font-semibold tracking-wide text-white">{businessName}</p>
-              <p className="truncate text-[11px] font-medium text-blue-200/80">
+              <p className="truncate text-[13px] font-semibold text-white">{businessName}</p>
+              <p className="truncate text-[11px] text-blue-200/75">
                 {outletName && outletName !== businessName ? outletName : "Pusat"}
               </p>
             </div>
@@ -53,14 +53,14 @@ function SidebarContent({ collapsed, permissions, planFeatures, businessName, ou
       )}
 
       {collapsed && (
-        <div className="mb-6 mt-4 flex justify-center border-b border-white/10 pb-6">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 text-white shadow-inner" title={businessName}>
-            <Store size={18} />
+        <div className="mb-4 mt-2 flex justify-center border-b border-white/10 pb-4">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 text-white shadow-inner" title={businessName}>
+            <Store size={16} />
           </div>
         </div>
       )}
 
-      <div className="flex-1 space-y-6 overflow-y-auto pr-1 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
+      <div className="flex-1 space-y-4 overflow-y-auto pr-0.5 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
         {navSections.map((section) => {
           const sectionItems = section.items.filter((href) => itemMap.has(href));
           if (sectionItems.length === 0) return null;
@@ -68,14 +68,14 @@ function SidebarContent({ collapsed, permissions, planFeatures, businessName, ou
           return (
             <div key={section.label}>
               {!collapsed && (
-                <div className="mb-3 px-3">
-                  <p className="text-[11px] font-semibold uppercase tracking-[0.24em] text-blue-300/80">
+                <div className="mb-1.5 px-2">
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-blue-300/70">
                     {section.label}
                   </p>
                 </div>
               )}
 
-              <nav className="space-y-1.5">
+              <nav className={cn("space-y-0.5", !collapsed && "pl-3")}>
                   {sectionItems.map((href) => {
                     const item = itemMap.get(href);
                     if (!item) return null;
@@ -87,17 +87,17 @@ function SidebarContent({ collapsed, permissions, planFeatures, businessName, ou
                         href={item.href}
                         {...(TOUR_MAP[item.href] ? { "data-tour": TOUR_MAP[item.href] } : {})}
                         className={cn(
-                          "flex rounded-2xl text-sm transition",
-                          collapsed ? "justify-center px-2 py-3" : "items-center justify-between px-3 py-3",
+                          "flex rounded-xl text-[13px] font-medium transition-colors",
+                          collapsed ? "justify-center px-2 py-2.5" : "items-center justify-between px-2.5 py-2",
                           active
-                            ? "bg-white text-[#071a49] shadow-[0_10px_24px_rgba(255,255,255,0.16)]"
-                            : "text-blue-100 hover:bg-white/8",
+                            ? "bg-white font-semibold text-[#071a49] shadow-sm"
+                            : "text-blue-100/85 hover:bg-white/8 hover:text-white",
                         )}
                         title={collapsed ? item.label : undefined}
                       >
-                        <span className={cn("flex items-center", collapsed ? "justify-center" : "gap-3")}>
-                          <Icon size={18} />
-                          {!collapsed ? item.label : null}
+                        <span className={cn("flex min-w-0 items-center", collapsed ? "justify-center" : "gap-2.5")}>
+                          <Icon size={17} className="shrink-0" />
+                          {!collapsed ? <span className="truncate">{item.label}</span> : null}
                         </span>
                         {!collapsed && item.badge ? <Badge tone="info">{item.badge}</Badge> : null}
                       </Link>
@@ -131,7 +131,7 @@ export function Sidebar({
 }) {
   return (
     <>
-      <aside className={cn("fixed inset-y-0 left-0 hidden h-screen border-r border-[#0e235c] bg-[#071a49] transition-[width] duration-300 lg:block", collapsed ? "w-[96px]" : "w-[300px]")}>
+      <aside className={cn("fixed inset-y-0 left-0 hidden h-screen border-r border-[#0c2159]/80 bg-[#071a49] transition-[width] duration-300 lg:block", collapsed ? "w-[76px]" : "w-[240px]")}>
         <SidebarContent collapsed={collapsed} permissions={permissions} planFeatures={planFeatures} businessName={businessName} outletName={outletName} />
       </aside>
       {mobileOpen ? (

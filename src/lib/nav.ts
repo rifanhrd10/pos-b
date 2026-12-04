@@ -19,6 +19,8 @@ import {
   Package,
   LayoutGrid,
   Armchair,
+  Receipt,
+  TrendingDown,
 } from "lucide-react";
 
 export type NavItem = {
@@ -39,6 +41,7 @@ export const navItems: NavItem[] = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard, permission: "dashboard.view" },
   { href: "/pos", label: "POS Kasir", icon: Store, permission: "pos.access" },
   { href: "/shifts", label: "Shift Kasir", icon: Clock, permission: "pos.close_shift" },
+  { href: "/expenses", label: "Pengeluaran Harian", icon: Receipt, permission: "pos.access" },
   { href: "/products", label: "Daftar Produk", icon: LayoutGrid, permission: "products.view" },
   { href: "/categories", label: "Kategori", icon: Tag, permission: "products.view" },
   { href: "/master-variants", label: "Master Varian", icon: SlidersHorizontal, permission: "products.manage" },
@@ -51,6 +54,7 @@ export const navItems: NavItem[] = [
   { href: "/reports/products", label: "Produk Terlaris", icon: ShoppingBag, permission: "reports.view" },
   { href: "/reports/cashier", label: "Per Kasir", icon: Users, permission: "reports.view" },
   { href: "/reports/inventory", label: "Laporan Stock", icon: Package, permission: "reports.view" },
+  { href: "/reports/expenses", label: "Pengeluaran", icon: TrendingDown, permission: "reports.view" },
   { href: "/employees", label: "Karyawan", icon: Users, permission: "employees.view" },
   { href: "/outlets", label: "Outlet", icon: Store, permission: "settings.manage" },
   { href: "/tables", label: "Master Meja", icon: Armchair, permission: "outlets.manage" },
@@ -73,7 +77,7 @@ export const navSections: NavSection[] = [
   {
     label: "POS Kasir",
     description: "Transaksi dan shift kasir.",
-    items: ["/pos", "/shifts"],
+    items: ["/pos", "/shifts", "/expenses"],
   },
   {
     label: "Produk",
@@ -98,6 +102,7 @@ export const navSections: NavSection[] = [
       "/reports/products",
       "/reports/cashier",
       "/reports/inventory",
+      "/reports/expenses",
     ],
   },
   {
