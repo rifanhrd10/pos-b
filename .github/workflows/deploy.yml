@@ -1,12 +1,17 @@
-name: Deploy POS to VPS
+name: CI and Deploy POS
 
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
-  group: ${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -48,33 +53,44 @@ jobs:
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/bayaro_pos_test
         run: |
-          # Apply all existing migrations to fresh test DB
           npx prisma migrate deploy
-
-          # Check status - fails if there are pending/unapplied migrations
-          STATUS=$(npx prisma migrate status 2>&1)
-          echo "$STATUS"
-          if echo "$STATUS" | grep -q "Following migrations have not yet been applied"; then
-            echo "❌ There are unapplied migrations. Run 'npx prisma migrate dev' locally."
-            exit 1
-          fi
-
-          # Check if schema.prisma has changes beyond what's in migrations
-          DIFF=$(npx prisma migrate diff \
-            --from-migrations prisma/migrations \
+          npx prisma migrate status
+          npx prisma migrate diff \
+            --from-url "$DATABASE_URL" \
             --to-schema-datamodel prisma/schema.prisma \
-            --script 2>&1 || true)
-          echo "Schema diff output: $DIFF"
-          if echo "$DIFF" | grep -qiE "^(CREATE|ALTER|DROP) "; then
-            echo "❌ Schema has changes not covered by any migration file!"
-            echo "Run: npx prisma migrate dev --name <migration_name>"
-            exit 1
-          fi
-          echo "✅ Schema is in sync with migrations"
+            --exit-code
+
+  check-app:
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/bayaro_pos_test
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate Prisma Client
+        run: npx prisma generate
+
+      - name: Check TypeScript
+        run: npx tsc --noEmit --incremental false
+
+      - name: Build application
+        run: npm run build
 
   build-and-push:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
-    # Run in parallel with check-migrations — no dependency between them
+    # Build concurrently; deployment waits for all validation jobs.
     permissions:
       contents: read
       packages: write
@@ -114,7 +130,8 @@ jobs:
           cache-to: type=gha,mode=max
 
   deploy:
-    needs: [check-migrations, build-and-push]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: [check-migrations, check-app, build-and-push]
     runs-on: ubuntu-latest
     steps:
       - name: Deploy to VPS

@@ -1,0 +1,1 @@
+ALTER TABLE "PaymentRequest" ALTER COLUMN "updatedAt" DROP DEFAULT;
