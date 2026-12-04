@@ -5,11 +5,7 @@ import { auth, getBusinessContext } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { parseCurrencyValue } from "@/lib/currency";
 import { dailyExpenseSchema } from "@/lib/validations";
-import {
-  getExpenseReportData,
-  parseExpenseDateInput,
-  queryDailyExpenses,
-} from "@/lib/expenses";
+import { parseExpenseDateInput } from "@/lib/expenses";
 import { jakartaDateKey } from "@/lib/mobile-shift";
 
 async function getAuthorizedExpenseContext() {
@@ -40,25 +36,6 @@ async function resolveValidOutletId(businessId: string, outletId?: string | null
   return outlet?.id ?? null;
 }
 
-export async function getDailyExpensesAction(params: {
-  businessId: string;
-  outletId?: string | null;
-  startDate?: Date;
-  endDate?: Date;
-  search?: string | null;
-}) {
-  return queryDailyExpenses(params);
-}
-
-export async function getDailyExpenseReportAction(params: {
-  businessId: string;
-  outletId?: string | null;
-  startDate: Date;
-  endDate: Date;
-  search?: string | null;
-}) {
-  return getExpenseReportData(params);
-}
 
 export async function createDailyExpense(formData: FormData) {
   const authCtx = await getAuthorizedExpenseContext();
