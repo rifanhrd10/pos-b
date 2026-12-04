@@ -256,9 +256,26 @@ export const changePasswordSchema = z.object({
   path: ["confirmPassword"],
 })
 
+export const dailyExpenseSchema = z.object({
+  description: z
+    .string()
+    .trim()
+    .min(2, "Keterangan minimal 2 karakter")
+    .max(255, "Keterangan maksimal 255 karakter"),
+  amount: z.coerce
+    .number()
+    .int("Nominal harus berupa bilangan bulat")
+    .positive("Nominal harus lebih dari 0")
+    .max(1_000_000_000, "Nominal terlalu besar"),
+  outletId: z.string().trim().optional().nullable(),
+  receiptUrl: z.string().trim().optional().nullable(),
+  expenseDate: z.string().trim().optional(),
+})
+
 export type UpdateBusinessProfileInput = z.infer<typeof updateBusinessProfileSchema>
 export type UpdateTaxSettingsInput = z.infer<typeof updateTaxSettingsSchema>
 export type UpdateReceiptTemplateInput = z.infer<typeof updateReceiptTemplateSchema>
 export type UpdateGeneralSettingsInput = z.infer<typeof updateGeneralSettingsSchema>
 export type CreatePaymentMethodInput = z.infer<typeof createPaymentMethodSchema>
 export type ChangePasswordInput = z.infer<typeof changePasswordSchema>
+export type DailyExpenseInput = z.infer<typeof dailyExpenseSchema>
