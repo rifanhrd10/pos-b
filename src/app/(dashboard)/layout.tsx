@@ -28,13 +28,19 @@ export default async function DashboardLayout({ children }: { children: React.Re
   const businessId = ctx.businessId;
   const employee = await prisma.employee.findFirst({
     where: { userId: session.user.id, businessId, isActive: true },
-    include: { role: true },
+    include: {
+      role: true,
+      outlets: {
+        where: { outlet: { isActive: true } },
+        select: { outletId: true },
+      },
+    },
   });
   const employeePermissions = (employee?.role?.permissions as string[]) ?? [];
-  const userRole = employee?.role?.name || "Admin";
-  const isOwner = userRole.toLowerCase() === "owner";
-  // Owner adalah administrator tertinggi di dalam bisnisnya sendiri. Paket tetap
-  // mengatur limit/fitur berbayar, tetapi tidak menyembunyikan menu administrasi.
+  const userRole = employee?.role?.name || (ctx.isBusinessOwner ? "Owner" : "Admin");
+  const isOwner = ctx.isBusinessOwner || userRole.toLowerCase() === "owner";
+  // Menu sidebar dikendalikan oleh permission Role pengguna agar Admin/Owner
+  // tetap dapat mengakses seluruh menu administrasi walaupun memakai paket Starter.
   const permissions = isOwner
     ? ALL_PERMISSIONS
     : employeePermissions.length > 0
@@ -42,12 +48,19 @@ export default async function DashboardLayout({ children }: { children: React.Re
       : ALL_PERMISSIONS;
   const hasCompletedTour = session?.user?.hasCompletedTour ?? true;
 
-  const outlets = await prisma.outlet.findMany({
+  const allOutlets = await prisma.outlet.findMany({
     where: { businessId, isActive: true },
     select: { id: true, name: true, isActive: true },
     orderBy: { createdAt: "asc" },
   });
-  const activeOutletId = await getActiveOutletId();
+  const assignedOutletIds = new Set((employee?.outlets ?? []).map((row) => row.outletId));
+  const outlets =
+    !isOwner && assignedOutletIds.size > 0
+      ? allOutlets.filter((o) => assignedOutletIds.has(o.id))
+      : allOutlets;
+
+  const cookieOutletId = await getActiveOutletId();
+  const activeOutletId = outlets.length === 1 ? outlets[0].id : cookieOutletId;
   const outletName = outlets.find((o) => o.id === activeOutletId)?.name || ctx.businessName;
 
   // Fetch subscription/plan info
@@ -64,8 +77,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
         currentPeriodEnd: subscription.currentPeriodEnd?.toISOString() ?? null,
       }
     : null;
-  const planFeatures = (subscription?.plan.features as string[]) || [];
-  const visiblePlanFeatures = isOwner ? [] : planFeatures;
+  const visiblePlanFeatures: string[] = [];
 
   const pendingRequest = await prisma.paymentRequest.findFirst({
     where: { businessId, status: "PENDING" }
