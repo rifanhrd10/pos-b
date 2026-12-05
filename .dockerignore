@@ -15,3 +15,5 @@ docs
 prototypes
 scripts
 tsconfig.tsbuildinfo
+.build-cache
+scratch
