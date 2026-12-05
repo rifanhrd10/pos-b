@@ -33,6 +33,7 @@ export default async function LaporanPage() {
       <div className="flex-1 overflow-y-auto p-6">
         <LaporanPanel
           sessionId={activeSession.id}
+          outletId={ctx.resolvedOutletId}
           kasirName={ctx.employee.name}
           outletName={activeOutlet?.name ?? "Outlet"}
         />

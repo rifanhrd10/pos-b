@@ -1,16 +1,16 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { TrendingUp, ShoppingCart, CreditCard, Search, User, Store, Clock, BarChart2, ListOrdered, FileText, Printer } from "lucide-react";
+import { useState, useEffect, useCallback } from "react";
+import { TrendingUp, ShoppingCart, CreditCard, Search, User, Store, Clock, BarChart2, ListOrdered, FileText, Printer, RefreshCw } from "lucide-react";
 import {
-  getShiftSummary,
-  getShiftOrders,
-  getHourlyStats,
+  getPosTransactionReport,
+  type ReportScope,
   type ShiftSummary,
 } from "@/actions/kasir";
 
 interface LaporanPanelProps {
   sessionId: string;
+  outletId: string;
   kasirName: string;
   outletName: string;
   onReprintOrder?: (orderId: string) => void;
@@ -23,7 +23,9 @@ type OrderData = {
   tableId: string | null;
   table?: { name: string } | null;
   customer?: { name: string } | null;
+  employee?: { name: string } | null;
   paidAt: Date | null;
+  createdAt?: Date;
   totalAmount: number;
   items: Array<{
     id: string;
@@ -37,10 +39,12 @@ type OrderData = {
 
 export function LaporanPanel({
   sessionId,
+  outletId,
   kasirName,
   outletName,
   onReprintOrder,
 }: LaporanPanelProps) {
+  const [scope, setScope] = useState<ReportScope>("TODAY");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [summary, setSummary] = useState<ShiftSummary | null>(null);
@@ -60,31 +64,39 @@ export function LaporanPanel({
       minimumFractionDigits: 0,
     }).format(n);
 
+  const loadData = useCallback(async () => {
+    try {
+      setLoading(true);
+      setError(null);
+
+      const report = await getPosTransactionReport({
+        sessionId,
+        outletId,
+        scope,
+      });
+
+      setSummary(report.summary);
+      setOrders(report.orders as OrderData[]);
+      setHourlyStats(report.hourlyStats);
+    } catch (err) {
+      setError("Gagal memuat laporan");
+      console.error(err);
+    } finally {
+      setLoading(false);
+    }
+  }, [sessionId, outletId, scope]);
+
   useEffect(() => {
-    const loadData = async () => {
-      try {
-        setLoading(true);
-        setError(null);
+    void loadData();
+  }, [loadData]);
 
-        const [summaryData, ordersData, statsData] = await Promise.all([
-          getShiftSummary(sessionId),
-          getShiftOrders(sessionId),
-          getHourlyStats(sessionId),
-        ]);
+  const hasOtherMethodOrders = orders.some((order) => {
+    const method = (order.payment?.method ?? "").toUpperCase();
+    return Boolean(method) && method !== "CASH" && method !== "QRIS" && method !== "QRIS_STATIC";
+  });
 
-        setSummary(summaryData);
-        setOrders(ordersData as OrderData[]);
-        setHourlyStats(statsData);
-      } catch (err) {
-        setError("Gagal memuat laporan");
-        console.error(err);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    loadData();
-  }, [sessionId]);
+  const activeMethodFilter =
+    methodFilter === "OTHER" && !hasOtherMethodOrders ? "ALL" : methodFilter;
 
   const filteredOrders = orders.filter((order) => {
     const q = searchQuery.trim().toLowerCase();
@@ -92,24 +104,33 @@ export function LaporanPanel({
       q === "" ||
       order.orderNumber.toLowerCase().includes(q) ||
       (order.customer?.name ?? "").toLowerCase().includes(q) ||
+      (order.employee?.name ?? "").toLowerCase().includes(q) ||
       (order.table?.name ?? "").toLowerCase().includes(q) ||
       order.items.some((item) => item.name.toLowerCase().includes(q));
 
     const method = (order.payment?.method ?? "").toUpperCase();
     const isQrisMethod = method === "QRIS" || method === "QRIS_STATIC";
     const matchesMethod =
-      methodFilter === "ALL" ||
-      (methodFilter === "CASH"
+      activeMethodFilter === "ALL" ||
+      (activeMethodFilter === "CASH"
         ? method === "CASH"
-        : methodFilter === "QRIS"
+        : activeMethodFilter === "QRIS"
         ? isQrisMethod
         : method !== "CASH" && !isQrisMethod);
 
     return matchesSearch && matchesMethod;
   });
 
-  const formatTime = (date: Date | null) => {
+  const formatTime = (date: Date | null | undefined) => {
     if (!date) return "-";
+    if (scope === "ALL") {
+      return new Date(date).toLocaleString("id-ID", {
+        day: "2-digit",
+        month: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+    }
     return new Date(date).toLocaleTimeString("id-ID", {
       hour: "2-digit",
       minute: "2-digit",
@@ -192,25 +213,69 @@ export function LaporanPanel({
         <div className="absolute top-0 right-0 p-8 opacity-10 pointer-events-none">
           <FileText size={160} className="-rotate-12 transform translate-x-8 -translate-y-8" />
         </div>
-        <div className="relative z-10">
-          <h2 className="text-2xl md:text-3xl font-extrabold tracking-tight">
-            Laporan Shift
-          </h2>
-          <div className="flex flex-wrap items-center gap-2 mt-3 text-blue-100 font-medium">
-            <div className="flex items-center gap-1.5 bg-blue-900/30 px-3 py-1.5 rounded-lg border border-blue-400/20 backdrop-blur-sm">
-              <User size={14} className="opacity-70" />
-              <span className="text-sm">{kasirName}</span>
+        <div className="relative z-10 flex flex-col md:flex-row md:items-end justify-between gap-4">
+          <div>
+            <h2 className="text-2xl md:text-3xl font-extrabold tracking-tight">
+              {scope === "SHIFT"
+                ? "Laporan Shift Saya"
+                : scope === "TODAY"
+                ? "Transaksi Hari Ini (Outlet)"
+                : "Semua Riwayat Transaksi"}
+            </h2>
+            <div className="flex flex-wrap items-center gap-2 mt-3 text-blue-100 font-medium">
+              <div className="flex items-center gap-1.5 bg-blue-900/30 px-3 py-1.5 rounded-lg border border-blue-400/20 backdrop-blur-sm">
+                <User size={14} className="opacity-70" />
+                <span className="text-sm">
+                  {scope === "SHIFT" ? kasirName : "Semua Kasir"}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 bg-blue-900/30 px-3 py-1.5 rounded-lg border border-blue-400/20 backdrop-blur-sm">
+                <Store size={14} className="opacity-70" />
+                <span className="text-sm">{outletName}</span>
+              </div>
             </div>
-            <div className="flex items-center gap-1.5 bg-blue-900/30 px-3 py-1.5 rounded-lg border border-blue-400/20 backdrop-blur-sm">
-              <Store size={14} className="opacity-70" />
-              <span className="text-sm">{outletName}</span>
-            </div>
+            {scope === "SHIFT" && (
+              <div className="mt-4 inline-flex items-center gap-2 bg-white/10 rounded-full pl-2 pr-4 py-1 border border-white/20 text-sm text-blue-50 backdrop-blur-sm shadow-sm">
+                <div className="bg-blue-400/30 p-1 rounded-full">
+                   <Clock size={14} />
+                </div>
+                <span className="font-medium">Dibuka: {formatDate(summary.openedAt)}</span>
+              </div>
+            )}
           </div>
-          <div className="mt-6 inline-flex items-center gap-2 bg-white/10 rounded-full pl-2 pr-4 py-1 border border-white/20 text-sm text-blue-50 backdrop-blur-sm shadow-sm">
-            <div className="bg-blue-400/30 p-1 rounded-full">
-               <Clock size={14} />
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex p-1 bg-blue-950/40 rounded-xl border border-white/15 backdrop-blur-sm">
+              {(
+                [
+                  { key: "SHIFT", label: "Shift Saya" },
+                  { key: "TODAY", label: "Hari Ini (All)" },
+                  { key: "ALL", label: "Semua" },
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => setScope(item.key)}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                    scope === item.key
+                      ? "bg-white text-blue-700 shadow-sm"
+                      : "text-blue-100 hover:text-white hover:bg-white/10"
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
             </div>
-            <span className="font-medium">Dibuka: {formatDate(summary.openedAt)}</span>
+            <button
+              type="button"
+              onClick={() => void loadData()}
+              className="p-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/20 transition-colors cursor-pointer"
+              title="Muat ulang data transaksi"
+              aria-label="Muat ulang"
+            >
+              <RefreshCw className="w-4 h-4" />
+            </button>
           </div>
         </div>
       </div>
@@ -283,6 +348,12 @@ export function LaporanPanel({
                  <span className="text-xs font-semibold text-slate-500 uppercase">QRIS</span>
                  <span className="text-sm font-bold text-slate-800">{fmt(summary.qrisRevenue)}</span>
               </div>
+              {summary.otherRevenue > 0 && (
+                <div className="flex items-center justify-between bg-slate-50 border border-slate-100 rounded-lg px-3 py-1.5">
+                   <span className="text-xs font-semibold text-slate-500 uppercase">Lainnya</span>
+                   <span className="text-sm font-bold text-slate-800">{fmt(summary.otherRevenue)}</span>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -363,13 +434,16 @@ export function LaporanPanel({
             </div>
 
             <div className="flex gap-1 p-1 bg-slate-100 rounded-xl border border-slate-200/50 shadow-inner w-full md:w-auto">
-              {(["ALL", "CASH", "QRIS", "OTHER"] as const).map((method) => (
+              {(hasOtherMethodOrders
+                ? (["ALL", "CASH", "QRIS", "OTHER"] as const)
+                : (["ALL", "CASH", "QRIS"] as const)
+              ).map((method) => (
                  <button
                    key={method}
                    type="button"
                    onClick={() => setMethodFilter(method)}
                    className={`flex-1 md:flex-none px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all duration-200 cursor-pointer ${
-                     methodFilter === method
+                     activeMethodFilter === method
                        ? "bg-white text-blue-700 shadow-sm border border-slate-200/50"
                        : "text-slate-500 hover:text-slate-700 hover:bg-slate-200/50 border border-transparent"
                    }`}
@@ -392,9 +466,13 @@ export function LaporanPanel({
           <div className="text-center py-16 text-slate-400 bg-slate-50/50 rounded-xl border border-dashed border-slate-200">
             <Search className="w-8 h-8 mx-auto mb-3 text-slate-300 opacity-50" />
             <p className="text-sm font-medium">
-              {searchQuery || methodFilter !== "ALL"
+              {searchQuery || activeMethodFilter !== "ALL"
                 ? "Tidak ada transaksi yang sesuai pencarian Anda"
-                : "Belum ada transaksi di shift ini"}
+                : scope === "SHIFT"
+                ? "Belum ada transaksi di shift ini — coba pilih Hari Ini (All) atau Semua"
+                : scope === "TODAY"
+                ? "Belum ada transaksi hari ini di outlet ini"
+                : "Belum ada transaksi di outlet ini"}
             </p>
           </div>
         ) : (
@@ -405,6 +483,7 @@ export function LaporanPanel({
                   <th className="text-center py-3 px-4 w-12">#</th>
                   <th className="text-left py-3 px-4">Waktu</th>
                   <th className="text-left py-3 px-4">No Order</th>
+                  {scope !== "SHIFT" && <th className="text-left py-3 px-4">Kasir</th>}
                   <th className="text-left py-3 px-4">Meja</th>
                   <th className="text-center py-3 px-4">Items</th>
                   <th className="text-center py-3 px-4">Metode</th>
@@ -415,15 +494,15 @@ export function LaporanPanel({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filteredOrders.slice(0, 20).map((order, idx) => (
+                {filteredOrders.slice(0, 50).map((order, idx) => (
                   <tr
                     key={order.id}
                     className="bg-white hover:bg-slate-50 transition-colors group"
                   >
                     <td className="py-3 px-4 text-slate-400 text-center text-xs font-medium">{idx + 1}</td>
                     <td className="py-3 px-4">
-                       <span className="text-xs font-semibold text-slate-600 bg-slate-100 px-2 py-1 rounded-md border border-slate-200/60">
-                          {formatTime(order.paidAt)}
+                       <span className="text-xs font-semibold text-slate-600 bg-slate-100 px-2 py-1 rounded-md border border-slate-200/60 whitespace-nowrap">
+                          {formatTime(order.paidAt ?? order.createdAt)}
                        </span>
                     </td>
                     <td className="py-3 px-4">
@@ -436,6 +515,11 @@ export function LaporanPanel({
                         </span>
                       )}
                     </td>
+                    {scope !== "SHIFT" && (
+                      <td className="py-3 px-4 text-slate-600 font-medium text-xs">
+                        {order.employee?.name ?? "-"}
+                      </td>
+                    )}
                     <td className="py-3 px-4 text-slate-600 font-medium text-xs">
                       {order.table?.name ?? (order.orderType === "DINE_IN" ? "Dine In" : "Takeaway")}
                     </td>
@@ -483,10 +567,10 @@ export function LaporanPanel({
                 ))}
               </tbody>
             </table>
-            {filteredOrders.length > 20 && (
+            {filteredOrders.length > 50 && (
               <div className="bg-slate-50 border-t border-slate-200 p-3">
                 <p className="text-slate-500 text-xs font-medium text-center">
-                  Menampilkan 20 dari {filteredOrders.length} transaksi terbaru
+                  Menampilkan 50 dari {filteredOrders.length} transaksi terbaru
                 </p>
               </div>
             )}

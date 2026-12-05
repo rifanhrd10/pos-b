@@ -249,7 +249,7 @@ async function main() {
   const paymentMethods = [
     { name: "Tunai", type: "CASH" as const, isEnabled: true },
     { name: "QRIS", type: "QRIS_STATIC" as const, isEnabled: true },
-    { name: "Transfer Bank", type: "BANK_TRANSFER" as const, isEnabled: true, bankName: "BCA", accountNumber: "1234567890", accountName: "PT Bayaro Coffee" },
+    { name: "Transfer Bank", type: "BANK_TRANSFER" as const, isEnabled: false, bankName: "BCA", accountNumber: "1234567890", accountName: "PT Bayaro Coffee" },
   ];
   for (const pm of paymentMethods) {
     const existing = await prisma.paymentMethod.findFirst({ where: { businessId: business.id, name: pm.name } });
