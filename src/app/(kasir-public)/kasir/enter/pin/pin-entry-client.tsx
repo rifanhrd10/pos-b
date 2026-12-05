@@ -17,8 +17,8 @@ export function PinEntryClient({ outletId, outletName }: PinEntryClientProps) {
   const router = useRouter();
 
   const handleSubmit = (pin: string) => {
+    setError(undefined);
     startTransition(async () => {
-      setError(undefined);
       const result = await verifyKasirEntryPin(outletId, pin);
       if (!result.ok) {
         setError(result.error ?? "PIN tidak valid");

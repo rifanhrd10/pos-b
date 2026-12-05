@@ -15,8 +15,8 @@ export function PinScreen({ employeeId, employeeName }: PinScreenProps) {
   const router = useRouter();
 
   const handleSubmit = (pin: string) => {
+    setError(undefined);
     startTransition(async () => {
-      setError(undefined);
       const result = await submitPinAndGetRedirect(employeeId, pin);
       if (!result.ok) {
         setError(result.error ?? "PIN salah");

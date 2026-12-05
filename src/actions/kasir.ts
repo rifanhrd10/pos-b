@@ -1330,6 +1330,17 @@ export async function submitPinAndGetRedirect(
   employeeId: string,
   pin: string
 ): Promise<{ ok: boolean; redirectTo?: string; error?: string }> {
+  const employee = await prisma.employee.findFirst({
+    where: { id: employeeId, isActive: true },
+    select: { role: { select: { permissions: true } } },
+  });
+  if (!employee) {
+    return { ok: false, error: "Karyawan tidak aktif atau tidak ditemukan" };
+  }
+  if (!employee.role.permissions.includes("pos.access")) {
+    return { ok: false, error: "Akun ini tidak memiliki akses POS" };
+  }
+
   const result = await verifyPin(employeeId, pin);
   if (!result.ok) return { ok: false, error: result.error };
 
