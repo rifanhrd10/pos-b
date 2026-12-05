@@ -23,7 +23,7 @@ export async function catalogSnapshot(
   changed?: Partial<Record<"category" | "product" | "outlet" | "customer" | "table", string[]>>
 ) {
   const primaryOutletId = context.selectedOutletId ?? context.outletIds[0];
-  const [categories, products, outlets, tables, customers, paymentMethods] = await Promise.all([
+  const [categories, products, outlets, tables, customers, paymentMethods, promos] = await Promise.all([
     prisma.category.findMany({
       where: {
         businessId: context.businessId,
@@ -90,6 +90,15 @@ export async function catalogSnapshot(
     prisma.paymentMethod.findMany({
       where: { businessId: context.businessId },
       orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+    }),
+    prisma.promo.findMany({
+      where: { businessId: context.businessId, isActive: true },
+      include: {
+        bundleItems: {
+          include: { product: { select: { name: true } } },
+        },
+      },
+      orderBy: [{ type: "asc" }, { name: "asc" }],
     }),
   ]);
 
@@ -188,6 +197,34 @@ export async function catalogSnapshot(
       accountName: item.accountName,
       walletNumber: item.walletNumber,
       walletName: item.walletName,
+      version: version(item.updatedAt),
+      updatedAt: item.updatedAt.getTime(),
+      deletedAt: null as number | null,
+    })),
+    promos: promos.map((item) => ({
+      id: item.id,
+      name: item.name,
+      description: item.description,
+      type: item.type,
+      discountType: item.discountType,
+      discountValue: item.discountValue,
+      code: item.code,
+      minOrderAmount: item.minOrderAmount != null ? Math.round(item.minOrderAmount) : null,
+      maxDiscount: item.maxDiscount != null ? Math.round(item.maxDiscount) : null,
+      usageLimit: item.usageLimit,
+      usageCount: item.usageCount,
+      startDate: item.startDate ? item.startDate.getTime() : null,
+      endDate: item.endDate ? item.endDate.getTime() : null,
+      startHour: item.startHour,
+      endHour: item.endHour,
+      isActive: item.isActive,
+      bundleItems: item.bundleItems.map((b) => ({
+        id: b.id,
+        productId: b.productId,
+        productName: b.product.name,
+        requiredQty: b.requiredQty,
+        freeQty: b.freeQty,
+      })),
       version: version(item.updatedAt),
       updatedAt: item.updatedAt.getTime(),
       deletedAt: null as number | null,

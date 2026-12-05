@@ -688,6 +688,84 @@ export const API_ENDPOINTS: ApiEndpointDoc[] = [
     ],
   },
 
+  {
+    id: "v1-kasir-promos",
+    group: "sync",
+    method: "GET",
+    path: "/api/v1/kasir/promos",
+    title: "Daftar Promo & Diskon Aktif (Android)",
+    summary: "Mengambil daftar promo/voucher/bundle/happy-hour yang sedang aktif beserta status eligibility dan estimasi diskon.",
+    auth: "bearer",
+    queryParams: [
+      { name: "subtotal", type: "number", required: false, description: "Subtotal keranjang saat ini untuk menghitung eligibility minOrderAmount & estimasi potongan" },
+      { name: "includeIneligible", type: "boolean", required: false, description: "Default true; set false untuk menyaring hanya promo yang memenuhi syarat" },
+    ],
+    responses: [
+      {
+        status: 200,
+        label: "Daftar Promo Aktif",
+        body: JSON.stringify(
+          {
+            promos: [
+              {
+                id: "prm_01",
+                name: "Diskon Akhir Pekan",
+                type: "VOUCHER",
+                discountType: "PERCENTAGE",
+                discountValue: 10,
+                code: "WEEKEND10",
+                minOrderAmount: 50000,
+                maxDiscount: 20000,
+                eligible: true,
+                ineligibleReason: null,
+                estimatedDiscount: 5000,
+              },
+            ],
+            serverTime: 1764911750000,
+          },
+          null,
+          2,
+        ),
+      },
+    ],
+  },
+  {
+    id: "v1-kasir-promos-validate",
+    group: "sync",
+    method: "POST",
+    path: "/api/v1/kasir/promos/validate",
+    title: "Validasi Kode Voucher / Promo (Android)",
+    summary: "Memvalidasi kode voucher atau promoId terhadap subtotal/items keranjang dan mengembalikan nominal potongan diskon resmi.",
+    auth: "bearer",
+    requestExample: JSON.stringify(
+      {
+        code: "WEEKEND10",
+        subtotal: 75000,
+        items: [{ productId: "prd_01", quantity: 2 }],
+      },
+      null,
+      2,
+    ),
+    responses: [
+      {
+        status: 200,
+        label: "Promo Valid",
+        body: JSON.stringify(
+          {
+            valid: true,
+            promo: { id: "prm_01", name: "Diskon Akhir Pekan", type: "VOUCHER", code: "WEEKEND10" },
+            subtotal: 75000,
+            discountAmount: 7500,
+            netSubtotal: 67500,
+            serverTime: 1764911750000,
+          },
+          null,
+          2,
+        ),
+      },
+    ],
+  },
+
   // ─── PENGELUARAN HARIAN ─────────────────────────────────────────────────────
   {
     id: "v1-expenses-list",

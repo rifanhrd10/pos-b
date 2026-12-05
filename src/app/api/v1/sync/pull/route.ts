@@ -122,6 +122,7 @@ export async function GET(request: NextRequest) {
       tables: [...catalog.tables, ...tombstones.tables],
       customers: [...catalog.customers, ...tombstones.customers],
       paymentMethods: catalog.paymentMethods,
+      promos: catalog.promos,
       deleted,
       entitlement,
       serverTime: Date.now(),

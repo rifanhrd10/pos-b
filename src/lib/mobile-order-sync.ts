@@ -50,6 +50,17 @@ export const offlineOrderPayloadSchema = z.object({
     orderType: z.enum(["DINE_IN", "TAKEAWAY"]),
     subtotal: money,
     discountAmount: money,
+    promoId: z.string().min(1).max(200).nullable().optional(),
+    promoCode: z.string().min(1).max(100).nullable().optional(),
+    promos: z
+      .array(
+        z.object({
+          promoId: z.string().min(1).max(200),
+          discountAmount: money,
+        })
+      )
+      .max(20)
+      .optional(),
     taxAmount: money,
     serviceAmount: money,
     totalAmount: money,
@@ -227,6 +238,52 @@ export async function createOfflineCashOrder(
           },
         },
       });
+    }
+
+    // Link applied promo(s) for offline/Android order if supplied
+    const promoEntries: Array<{ promoId: string; discountAmount: number }> =
+      order.promos && order.promos.length > 0
+        ? order.promos
+        : order.promoId && order.discountAmount > 0
+        ? [{ promoId: order.promoId, discountAmount: order.discountAmount }]
+        : [];
+
+    if (promoEntries.length === 0 && order.promoCode && order.discountAmount > 0) {
+      const matchedByCode = await tx.promo.findFirst({
+        where: {
+          businessId: context.businessId,
+          code: order.promoCode.trim().toUpperCase(),
+        },
+        select: { id: true },
+      });
+      if (matchedByCode) {
+        promoEntries.push({ promoId: matchedByCode.id, discountAmount: order.discountAmount });
+      }
+    }
+
+    if (promoEntries.length > 0) {
+      const validPromos = await tx.promo.findMany({
+        where: {
+          businessId: context.businessId,
+          id: { in: promoEntries.map((p) => p.promoId) },
+        },
+        select: { id: true },
+      });
+      const validPromoIds = new Set(validPromos.map((p) => p.id));
+      for (const entry of promoEntries) {
+        if (!validPromoIds.has(entry.promoId)) continue;
+        await tx.orderPromo.create({
+          data: {
+            orderId: order.id,
+            promoId: entry.promoId,
+            discountAmount: entry.discountAmount,
+          },
+        });
+        await tx.promo.update({
+          where: { id: entry.promoId },
+          data: { usageCount: { increment: 1 } },
+        });
+      }
     }
 
     return { orderId: order.id, orderNumber: officialNumber };
