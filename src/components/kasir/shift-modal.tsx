@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, useTransition } from "react";
-import { ShieldCheck, DollarSign, LogOut, Info, Sparkles } from "lucide-react";
+import { useEffect, useState, useTransition } from "react";
+import { ShieldCheck, DollarSign, LogOut, Info, Sparkles, X } from "lucide-react";
 import { openSession, closeSession, previewShiftClose, type ShiftSummary } from "@/actions/kasir";
 
 interface ShiftModalProps {
@@ -47,6 +47,17 @@ export function ShiftModal({
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<ReconciliationPreview | null>(null);
   const [showReconciliation, setShowReconciliation] = useState(false);
+
+  useEffect(() => {
+    if (!onCancel) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !isPending && !isLoadingPreview) {
+        onCancel();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onCancel, isPending, isLoadingPreview]);
 
   const handleOpenShift = () => {
     setError(null);
@@ -114,10 +125,20 @@ export function ShiftModal({
   const isZero = difference === 0;
 
   return (
-    <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-      <div className="w-full max-w-xl bg-white rounded-2xl shadow-2xl overflow-hidden border border-slate-100">
+    <div
+      onClick={() => {
+        if (onCancel && !isPending && !isLoadingPreview) {
+          onCancel();
+        }
+      }}
+      className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center z-50 p-4"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-xl bg-white rounded-2xl shadow-2xl overflow-hidden border border-slate-100"
+      >
         {/* Header */}
-        <div className="bg-gradient-to-r from-slate-800 to-slate-950 p-6 text-white flex items-center justify-between">
+        <div className="bg-gradient-to-r from-slate-800 to-slate-950 p-6 text-white flex items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
               <span className="p-1.5 bg-white/10 rounded-lg">
@@ -128,9 +149,22 @@ export function ShiftModal({
               </h3>
             </div>
           </div>
-          <span className="text-[10px] uppercase font-mono tracking-widest px-2.5 py-1 rounded bg-slate-800 border border-slate-700 text-blue-400 font-bold">
-            SYSTEM
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="text-[10px] uppercase font-mono tracking-widest px-2.5 py-1 rounded bg-slate-800 border border-slate-700 text-blue-400 font-bold">
+              SYSTEM
+            </span>
+            {onCancel && (
+              <button
+                type="button"
+                onClick={onCancel}
+                disabled={isPending || isLoadingPreview}
+                aria-label="Tutup modal shift"
+                className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="p-6 space-y-5">
@@ -297,14 +331,26 @@ export function ShiftModal({
           {/* Actions */}
           <div className="flex gap-3 pt-3">
             {mode === "open" ? (
-              <button
-                type="button"
-                onClick={handleOpenShift}
-                disabled={isPending}
-                className="flex-1 py-3 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl transition-all cursor-pointer flex items-center justify-center gap-1.5 shadow-lg shadow-blue-100 disabled:opacity-50"
-              >
-                {isPending ? "Membuka..." : "Mulai Bekerja (Open Shift)"}
-              </button>
+              <>
+                {onCancel && (
+                  <button
+                    type="button"
+                    onClick={onCancel}
+                    disabled={isPending}
+                    className="px-5 py-3 border border-slate-200 hover:bg-slate-50 text-slate-600 font-semibold rounded-xl transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    Batal
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleOpenShift}
+                  disabled={isPending}
+                  className="flex-1 py-3 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl transition-all cursor-pointer flex items-center justify-center gap-1.5 shadow-lg shadow-blue-100 disabled:opacity-50"
+                >
+                  {isPending ? "Membuka..." : "Mulai Bekerja (Open Shift)"}
+                </button>
+              </>
             ) : showReconciliation ? (
               <>
                 <button

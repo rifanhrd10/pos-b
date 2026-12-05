@@ -10,6 +10,7 @@ import {
   Loader2,
   CheckCircle,
   Landmark,
+  X,
 } from "lucide-react";
 import { processPayment, confirmQrisPayment, checkPaymentStatus } from "@/actions/kasir";
 import { resolvePreviewImageUrl } from "@/lib/image-url";
@@ -242,9 +243,27 @@ export function PaymentModal({
 
   const staticQrSrc = resolvePreviewImageUrl(activeMethod.qrisImage);
 
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !isPending) {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onClose, isPending]);
+
   return (
-    <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-      <div className="w-full max-w-4xl bg-white rounded-2xl shadow-2xl overflow-hidden border border-slate-100 grid grid-cols-1 md:grid-cols-12 max-h-[92vh] h-auto md:h-[640px]">
+    <div
+      onClick={() => {
+        if (!isPending) onClose();
+      }}
+      className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center z-50 p-4"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-4xl bg-white rounded-2xl shadow-2xl overflow-hidden border border-slate-100 grid grid-cols-1 md:grid-cols-12 max-h-[92vh] h-auto md:h-[640px]"
+      >
         {/* Left Column: Transaction Summary */}
         <div className="md:col-span-4 bg-slate-50 p-5 sm:p-6 border-b md:border-b-0 md:border-r border-slate-200 flex flex-col justify-between overflow-y-auto">
           <div className="space-y-4">
@@ -320,6 +339,19 @@ export function PaymentModal({
 
         {/* Right Column: Payment Methods */}
         <div className="md:col-span-8 p-5 sm:p-6 flex flex-col justify-between bg-white overflow-y-auto">
+          <div className="flex items-center justify-between gap-2 pb-3 mb-2 border-b border-slate-100 flex-shrink-0">
+            <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
+              Pilih Metode Pembayaran
+            </span>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Tutup modal pembayaran"
+              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
           {/* Method Selector */}
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 flex-shrink-0">
             {allMethods.map((method) => {
@@ -605,14 +637,24 @@ export function PaymentModal({
           )}
 
           {/* Bottom Actions */}
-          {!(isQris && qrUrl) && (
+          {isQris && qrUrl ? (
+            <div className="flex justify-end border-t border-slate-100 pt-4 flex-shrink-0">
+              <button
+                onClick={onClose}
+                className="w-full sm:w-auto px-6 py-3 border border-slate-200 hover:bg-slate-50 text-slate-600 text-xs font-semibold rounded-xl cursor-pointer transition-colors"
+                type="button"
+              >
+                Batalkan & Kembali
+              </button>
+            </div>
+          ) : (
             <div className="flex gap-3.5 border-t border-slate-100 pt-4 flex-shrink-0">
               <button
                 onClick={onClose}
                 className="px-6 py-3 border border-slate-200 hover:bg-slate-50 text-slate-600 text-xs font-semibold rounded-xl cursor-pointer transition-colors"
                 type="button"
               >
-                Kembali
+                Batal
               </button>
 
               <button

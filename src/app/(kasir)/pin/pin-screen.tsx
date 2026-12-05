@@ -35,7 +35,7 @@ export function PinScreen({ employeeId, employeeName }: PinScreenProps) {
             Selamat datang, {employeeName}
           </h1>
           <p className="text-slate-400 text-sm mt-2">
-            Masukkan PIN 4 digit untuk melanjutkan
+            Masukkan PIN 4-6 digit untuk melanjutkan
           </p>
         </div>
 

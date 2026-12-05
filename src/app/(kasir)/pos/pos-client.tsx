@@ -891,7 +891,7 @@ export function PosClient({
           summary={shiftModalMode === "close" ? shiftSummary || undefined : undefined}
           todayExpenseTotal={todayExpenseTotal}
           onSuccess={handleShiftSuccess}
-          onCancel={shiftModalMode === "close" ? () => setShowShiftModal(false) : undefined}
+          onCancel={() => setShowShiftModal(false)}
         />
       )}
 
@@ -934,6 +934,7 @@ export function PosClient({
           businessLogo={reprintBundle.businessLogo}
           kasirName={reprintBundle.kasirName}
           receiptSettings={reprintBundle.receiptSettings}
+          isReprint
           onClose={() => setReprintBundle(null)}
         />
       )}
