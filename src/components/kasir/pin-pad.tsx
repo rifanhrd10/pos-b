@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { Delete, Check } from "lucide-react";
 
 interface PinPadProps {
@@ -20,15 +20,31 @@ export function PinPad({
 }: PinPadProps) {
   const [pin, setPin] = useState("");
   const [shaking, setShaking] = useState(false);
+  const wasLoadingRef = useRef(false);
+
+  const resetOnError = useCallback(() => {
+    setPin("");
+    setShaking(true);
+    return setTimeout(() => setShaking(false), 600);
+  }, []);
 
   useEffect(() => {
-    if (error) {
-      setShaking(true);
-      setPin("");
-      const t = setTimeout(() => setShaking(false), 600);
-      return () => clearTimeout(t);
+    if (!error) return;
+    const t = resetOnError();
+    return () => clearTimeout(t);
+  }, [error, resetOnError]);
+
+  // Also clear all digits if loading finishes while an identical error string remains
+  useEffect(() => {
+    let t: ReturnType<typeof setTimeout> | undefined;
+    if (wasLoadingRef.current && !loading && error) {
+      t = resetOnError();
     }
-  }, [error]);
+    wasLoadingRef.current = loading;
+    return () => {
+      if (t) clearTimeout(t);
+    };
+  }, [loading, error, resetOnError]);
 
   const handleSubmit = useCallback(() => {
     if (loading) return;
@@ -56,10 +72,13 @@ export function PinPad({
     const onKeyDown = (e: KeyboardEvent) => {
       if (loading) return;
       if (/^\d$/.test(e.key)) {
+        e.preventDefault();
         handleKey(e.key);
       } else if (e.key === "Backspace") {
+        e.preventDefault();
         handleKey("backspace");
       } else if (e.key === "Enter") {
+        e.preventDefault();
         handleSubmit();
       }
     };
