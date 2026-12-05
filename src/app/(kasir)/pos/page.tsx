@@ -104,6 +104,9 @@ export default async function PosPage() {
     name: m.name,
     qrisImage: m.qrisImage,
     qrisNote: m.qrisNote,
+    bankName: m.bankName,
+    accountNumber: m.accountNumber,
+    accountName: m.accountName,
     isDynamicGateway: Boolean(m.apiKey && m.provider && m.provider !== "CUSTOM"),
   }));
 

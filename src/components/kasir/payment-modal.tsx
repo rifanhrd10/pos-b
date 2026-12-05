@@ -44,6 +44,9 @@ type PaymentMethodItem = {
   name: string;
   qrisImage?: string | null;
   qrisNote?: string | null;
+  bankName?: string | null;
+  accountNumber?: string | null;
+  accountName?: string | null;
   isDynamicGateway?: boolean;
 };
 
@@ -574,7 +577,22 @@ export function PaymentModal({
                     <p className="text-slate-900 font-black text-2xl font-mono">
                       {formatCurrency(grandTotal)}
                     </p>
-                    {activeMethod.qrisNote && (
+                    {isBankTransfer && (activeMethod.bankName || activeMethod.accountNumber) && (
+                  <div className="bg-white border border-slate-200 rounded-xl py-2.5 px-4 text-xs text-slate-700 space-y-0.5">
+                    {activeMethod.bankName && (
+                      <div className="font-bold text-slate-900">{activeMethod.bankName}</div>
+                    )}
+                    {activeMethod.accountNumber && (
+                      <div className="font-mono font-semibold text-indigo-700">
+                        {activeMethod.accountNumber}
+                      </div>
+                    )}
+                    {activeMethod.accountName && (
+                      <div className="text-[11px] text-slate-500">a.n. {activeMethod.accountName}</div>
+                    )}
+                  </div>
+                )}
+                {activeMethod.qrisNote && (
                       <p className="text-slate-400 text-[11px] italic max-w-xs mx-auto">
                         {activeMethod.qrisNote}
                       </p>
@@ -614,6 +632,21 @@ export function PaymentModal({
                     {formatCurrency(grandTotal)}
                   </span>
                 </div>
+                {isBankTransfer && (activeMethod.bankName || activeMethod.accountNumber) && (
+                  <div className="bg-white border border-slate-200 rounded-xl py-2.5 px-4 text-xs text-slate-700 space-y-0.5">
+                    {activeMethod.bankName && (
+                      <div className="font-bold text-slate-900">{activeMethod.bankName}</div>
+                    )}
+                    {activeMethod.accountNumber && (
+                      <div className="font-mono font-semibold text-indigo-700">
+                        {activeMethod.accountNumber}
+                      </div>
+                    )}
+                    {activeMethod.accountName && (
+                      <div className="text-[11px] text-slate-500">a.n. {activeMethod.accountName}</div>
+                    )}
+                  </div>
+                )}
                 {activeMethod.qrisNote && (
                   <p className="text-xs text-slate-600 bg-white border border-slate-200 rounded-xl p-3">
                     {activeMethod.qrisNote}

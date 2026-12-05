@@ -273,7 +273,6 @@ export async function getActivePromos(
       AND: [
         { OR: [{ startDate: null }, { startDate: { lte: now } }] },
         { OR: [{ endDate: null }, { endDate: { gte: now } }] },
-        { OR: [{ minOrderAmount: null }, { minOrderAmount: { lte: orderTotal } }] },
       ],
     },
     include: {
@@ -287,9 +286,13 @@ export async function getActivePromos(
   });
 
   // Filter usageLimit in-memory — Prisma doesn't support field-to-field comparison
-  return promos.filter(
-    (p) => p.usageLimit === null || p.usageCount < p.usageLimit
-  );
+  return promos
+    .filter((p) => p.usageLimit === null || p.usageCount < p.usageLimit)
+    .map((p) => ({
+      ...p,
+      eligible: p.minOrderAmount === null || orderTotal >= p.minOrderAmount,
+    }))
+    .sort((a, b) => Number(b.eligible) - Number(a.eligible));
 }
 
 export async function applyPromoByCode(

@@ -18,6 +18,7 @@ import { emitToast } from "@/components/ui/toast-provider";
 import {
   getOrCreateDraftOrder,
   addOrderItem,
+  updateOrderItem,
   updateOrderItemQty,
   removeOrderItem,
   getOrderWithItems,
@@ -46,12 +47,21 @@ type OrderWithItems = {
   totalAmount: number;
   items: Array<{
     id: string;
+    productId: string;
+    variantId: string | null;
     name: string;
     variantName: string | null;
     price: number;
     quantity: number;
     subtotal: number;
     notes: string | null;
+    variants?: Array<{
+      masterVariantId: string | null;
+      masterVariantOptionId: string | null;
+      groupName: string;
+      optionName: string;
+      priceAdjustment: number;
+    }>;
     toppings: Array<{ id: string; name: string; price: number }>;
   }>;
   promos?: Array<{
@@ -102,6 +112,9 @@ interface PosClientProps {
     name: string;
     qrisImage?: string | null;
     qrisNote?: string | null;
+    bankName?: string | null;
+    accountNumber?: string | null;
+    accountName?: string | null;
     isDynamicGateway?: boolean;
   }>;
   receiptSettings?: {
@@ -285,12 +298,21 @@ export function PosClient({
           totalAmount: order.totalAmount,
           items: order.items.map((item) => ({
             id: item.id,
+            productId: item.productId,
+            variantId: item.variantId,
             name: item.name,
             variantName: item.variantName,
             price: item.price,
             quantity: item.quantity,
             subtotal: item.subtotal,
             notes: item.notes,
+            variants: item.variants?.map((v) => ({
+              masterVariantId: v.masterVariantId,
+              masterVariantOptionId: v.masterVariantOptionId,
+              groupName: v.groupName,
+              optionName: v.optionName,
+              priceAdjustment: v.priceAdjustment,
+            })),
             toppings: item.toppings.map((t) => ({
               id: t.toppingId,
               name: t.name,
@@ -525,6 +547,34 @@ export function PosClient({
       })();
     },
     [currentOrderId, applyClientTotals, refreshOrder]
+  );
+
+  const handleEditItem = useCallback(
+    async (
+      orderItemId: string,
+      updates: {
+        variantId?: string;
+        variantSelections?: Array<{ groupId: string; optionId: string }>;
+        toppingIds?: string[];
+        quantity: number;
+        notes?: string;
+      }
+    ) => {
+      if (!currentOrderId) return { ok: false, error: "Pesanan tidak ditemukan" };
+      const existingTimer = qtyTimersRef.current.get(orderItemId);
+      if (existingTimer) {
+        clearTimeout(existingTimer);
+        qtyTimersRef.current.delete(orderItemId);
+      }
+      pendingQtyRef.current.delete(orderItemId);
+
+      const res = await updateOrderItem(orderItemId, updates);
+      if (res.ok) {
+        await refreshOrder(currentOrderId);
+      }
+      return res;
+    },
+    [currentOrderId, refreshOrder]
   );
 
   // ─── Pay ───
@@ -797,11 +847,13 @@ export function PosClient({
             <div className="hidden lg:block lg:col-span-4 h-full overflow-hidden">
               <CartPanel
                 order={currentOrder}
+                products={productsState}
                 businessId={businessId}
                 businessTaxRate={businessTaxRate}
                 businessServiceRate={businessServiceRate}
                 onUpdateQty={handleUpdateQty}
                 onRemoveItem={handleRemoveItem}
+                onEditItem={handleEditItem}
                 onPay={handlePay}
                 onSaveBill={handleSaveBill}
                 onRefreshOrder={refreshOrder}
@@ -837,11 +889,13 @@ export function PosClient({
                 <div className="w-full max-w-md h-full bg-white shadow-2xl">
                   <CartPanel
                     order={currentOrder}
+                    products={productsState}
                     businessId={businessId}
                     businessTaxRate={businessTaxRate}
                     businessServiceRate={businessServiceRate}
                     onUpdateQty={handleUpdateQty}
                     onRemoveItem={handleRemoveItem}
+                    onEditItem={handleEditItem}
                     onPay={() => {
                       setMobileCartOpen(false);
                       handlePay();
@@ -861,6 +915,7 @@ export function PosClient({
           <div className="flex-1 p-4 sm:p-5 overflow-y-auto">
             <LaporanPanel
               sessionId={sessionId ?? ""}
+              outletId={outletId}
               kasirName={kasirName}
               outletName={outletName}
               onReprintOrder={handleReprintOrder}

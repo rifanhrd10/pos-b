@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import {
   createPaymentMethod,
   updatePaymentMethod,
@@ -584,18 +585,179 @@ function QrisDynamicSection({ method }: { method: PaymentMethod | undefined }) {
   );
 }
 
+// ─── BANK TRANSFER SECTION ───────────────────────────────────────────────────
+
+function BankTransferSection({ method }: { method: PaymentMethod | undefined }) {
+  const router = useRouter();
+  const [isPending, startTransition] = useTransition();
+  const [isEnabled, setIsEnabled] = useState(method?.isEnabled ?? false);
+  const [bankName, setBankName] = useState(method?.bankName ?? "");
+  const [accountNumber, setAccountNumber] = useState(method?.accountNumber ?? "");
+  const [accountName, setAccountName] = useState(method?.accountName ?? "");
+  const [qrisNote, setQrisNote] = useState(method?.qrisNote ?? "");
+  const [toast, setToast] = useState<{ type: "success" | "error"; msg: string } | null>(null);
+
+  function showToast(type: "success" | "error", msg: string) {
+    setToast({ type, msg });
+    setTimeout(() => setToast(null), 3000);
+  }
+
+  function handleToggle(val: boolean) {
+    setIsEnabled(val);
+    startTransition(async () => {
+      if (method) {
+        const res = await togglePaymentMethod(method.id, val);
+        if (!res.success) {
+          setIsEnabled(!val);
+          showToast("error", res.error ?? "Gagal mengubah status");
+        } else {
+          showToast("success", val ? "Transfer Bank diaktifkan" : "Transfer Bank dinonaktifkan");
+          router.refresh();
+        }
+      } else {
+        const res = await createPaymentMethod({
+          type: "BANK_TRANSFER" as const,
+          name: "Transfer Bank",
+          isEnabled: val,
+          sortOrder: 3,
+          bankName: bankName || undefined,
+          accountNumber: accountNumber || undefined,
+          accountName: accountName || undefined,
+          qrisNote: qrisNote || undefined,
+        });
+        if (!res.success) {
+          setIsEnabled(!val);
+          showToast("error", res.error ?? "Gagal mengubah status");
+        } else {
+          showToast("success", val ? "Transfer Bank diaktifkan" : "Transfer Bank dinonaktifkan");
+          router.refresh();
+        }
+      }
+    });
+  }
+
+  function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    startTransition(async () => {
+      const res = method
+        ? await updatePaymentMethod(method.id, {
+            type: "BANK_TRANSFER" as const,
+            name: "Transfer Bank",
+            isEnabled,
+            sortOrder: 3,
+            bankName: bankName || null,
+            accountNumber: accountNumber || null,
+            accountName: accountName || null,
+            qrisNote: qrisNote || null,
+          })
+        : await createPaymentMethod({
+            type: "BANK_TRANSFER" as const,
+            name: "Transfer Bank",
+            isEnabled,
+            sortOrder: 3,
+            bankName: bankName || undefined,
+            accountNumber: accountNumber || undefined,
+            accountName: accountName || undefined,
+            qrisNote: qrisNote || undefined,
+          });
+
+      if (res.success) {
+        showToast("success", "Pengaturan Transfer Bank disimpan");
+        router.refresh();
+      } else {
+        showToast("error", res.error ?? "Gagal menyimpan");
+      }
+    });
+  }
+
+  return (
+    <div className="rounded-[24px] border border-slate-200 bg-white p-6 shadow-soft mb-4">
+      <div className="flex items-center justify-between mb-4">
+        <div className="flex items-center gap-3">
+          <span className="text-2xl">🏦</span>
+          <div>
+            <h2 className="text-base font-semibold text-slate-900">Transfer Bank</h2>
+            <p className="text-sm text-slate-500">
+              Tampilkan tab Transfer Bank di kasir hanya saat diaktifkan
+            </p>
+          </div>
+        </div>
+        <Toggle checked={isEnabled} onChange={handleToggle} disabled={isPending} />
+      </div>
+
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Field label="Nama Bank">
+            <input
+              type="text"
+              value={bankName}
+              onChange={(e) => setBankName(e.target.value)}
+              placeholder="Contoh: BCA / Mandiri"
+              className={inputClass()}
+            />
+          </Field>
+          <Field label="Nomor Rekening">
+            <input
+              type="text"
+              value={accountNumber}
+              onChange={(e) => setAccountNumber(e.target.value)}
+              placeholder="Contoh: 1234567890"
+              className={inputClass()}
+            />
+          </Field>
+          <Field label="Atas Nama">
+            <input
+              type="text"
+              value={accountName}
+              onChange={(e) => setAccountName(e.target.value)}
+              placeholder="Nama pemilik rekening"
+              className={inputClass()}
+            />
+          </Field>
+        </div>
+
+        <Field label="Catatan untuk kasir (opsional)">
+          <textarea
+            value={qrisNote}
+            onChange={(e) => setQrisNote(e.target.value)}
+            rows={2}
+            placeholder="Misal: Pastikan mutasi masuk sebelum konfirmasi lunas..."
+            className="w-full rounded-xl border border-slate-200 p-3 text-sm outline-none transition-all focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 resize-none"
+          />
+        </Field>
+
+        {toast && (
+          <p className={`text-sm ${toast.type === "success" ? "text-green-600" : "text-red-600"}`}>
+            {toast.msg}
+          </p>
+        )}
+
+        <button
+          type="submit"
+          disabled={isPending}
+          className="h-10 rounded-xl bg-indigo-600 px-5 text-sm font-medium text-white transition-colors hover:bg-indigo-700 disabled:opacity-50 cursor-pointer"
+        >
+          {isPending ? "Menyimpan..." : "Simpan Transfer Bank"}
+        </button>
+      </form>
+    </div>
+  );
+}
+
 // ─── ROOT CLIENT COMPONENT ───────────────────────────────────────────────────
 
 export function PaymentSettingsClient({ methods }: Props) {
   const cashMethod = methods.find((m) => m.type === "CASH");
   const qrisStaticMethod = methods.find((m) => m.type === "QRIS_STATIC");
   const qrisDynamicMethod = methods.find((m) => m.type === "QRIS_DYNAMIC");
+  const bankTransferMethod = methods.find((m) => m.type === "BANK_TRANSFER");
 
   return (
     <div>
       <CashSection method={cashMethod} />
       <QrisStaticSection method={qrisStaticMethod} />
       <QrisDynamicSection method={qrisDynamicMethod} />
+      <BankTransferSection method={bankTransferMethod} />
     </div>
   );
 }

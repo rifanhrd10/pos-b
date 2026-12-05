@@ -514,6 +514,7 @@ export async function getOrderWithItems(orderId: string) {
       items: {
         include: {
           toppings: true,
+          variants: true,
           variant: { select: { id: true, name: true } },
         },
       },
@@ -526,6 +527,110 @@ export async function getOrderWithItems(orderId: string) {
       customer: { select: { id: true, name: true, phone: true } },
     },
   });
+}
+
+type ItemSelectionInput = {
+  variantId?: string;
+  variantSelections?: Array<{ groupId: string; optionId: string }>;
+  toppingIds?: string[];
+};
+
+async function resolveOrderItemPricing(
+  product: {
+    basePrice: number;
+    variantGroups: Array<{
+      isRequired: boolean;
+      masterVariant: {
+        id: string;
+        name: string;
+        options: Array<{ id: string; name: string; priceAdjustment: number }>;
+      };
+    }>;
+  },
+  selection: ItemSelectionInput
+): Promise<
+  | {
+      ok: true;
+      variantName?: string;
+      price: number;
+      selectedVariantSnapshots: Array<{
+        masterVariantId: string;
+        masterVariantOptionId: string;
+        groupName: string;
+        optionName: string;
+        priceAdjustment: number;
+      }>;
+      toppings: { id: string; name: string; price: number }[];
+    }
+  | { ok: false; error: string }
+> {
+  let variantName: string | undefined;
+  let priceAdjustment = 0;
+  let selectedVariantSnapshots: Array<{
+    masterVariantId: string;
+    masterVariantOptionId: string;
+    groupName: string;
+    optionName: string;
+    priceAdjustment: number;
+  }> = [];
+
+  if (product.variantGroups.length > 0) {
+    const selections = selection.variantSelections ?? [];
+    const selectionMap = new Map(selections.map((s) => [s.groupId, s.optionId]));
+    const missingGroup = product.variantGroups.find(
+      (group) => group.isRequired && !selectionMap.get(group.masterVariant.id)
+    );
+    if (missingGroup) {
+      return { ok: false, error: `Pilih varian ${missingGroup.masterVariant.name} terlebih dahulu` };
+    }
+
+    selectedVariantSnapshots = product.variantGroups
+      .map((group) => {
+        const optionId = selectionMap.get(group.masterVariant.id);
+        if (!optionId) return null;
+        const option = group.masterVariant.options.find((itemOption) => itemOption.id === optionId);
+        if (!option) return null;
+        return {
+          masterVariantId: group.masterVariant.id,
+          masterVariantOptionId: option.id,
+          groupName: group.masterVariant.name,
+          optionName: option.name,
+          priceAdjustment: option.priceAdjustment,
+        };
+      })
+      .filter((snapshot): snapshot is NonNullable<typeof snapshot> => Boolean(snapshot));
+
+    if (selectedVariantSnapshots.length !== selections.length) {
+      return { ok: false, error: "Pilihan varian tidak valid untuk produk ini" };
+    }
+
+    priceAdjustment = selectedVariantSnapshots.reduce((sum, s) => sum + s.priceAdjustment, 0);
+    variantName = selectedVariantSnapshots
+      .map((s) => `${s.groupName}: ${s.optionName}`)
+      .join(", ");
+  }
+
+  if (selection.variantId && selectedVariantSnapshots.length === 0) {
+    const variant = await prisma.productVariant.findUnique({
+      where: { id: selection.variantId },
+      select: { id: true, name: true, priceAdjustment: true },
+    });
+    if (!variant) return { ok: false, error: "Varian tidak ditemukan" };
+    variantName = variant.name;
+    priceAdjustment = variant.priceAdjustment;
+  }
+
+  let toppings: { id: string; name: string; price: number }[] = [];
+  if (selection.toppingIds && selection.toppingIds.length > 0) {
+    toppings = await prisma.productTopping.findMany({
+      where: { id: { in: selection.toppingIds } },
+      select: { id: true, name: true, price: true },
+    });
+  }
+
+  const toppingTotal = toppings.reduce((sum, topping) => sum + topping.price, 0);
+  const price = product.basePrice + priceAdjustment + toppingTotal;
+  return { ok: true, variantName, price, selectedVariantSnapshots, toppings };
 }
 
 export async function addOrderItem(
@@ -595,68 +700,10 @@ export async function addOrderItem(
     }
   }
 
-  let variantName: string | undefined;
-  let priceAdjustment = 0;
-  let selectedVariantSnapshots: Array<{
-    masterVariantId: string;
-    masterVariantOptionId: string;
-    groupName: string;
-    optionName: string;
-    priceAdjustment: number;
-  }> = [];
+  const resolved = await resolveOrderItemPricing(product, item);
+  if (!resolved.ok) return resolved;
 
-  if (product.variantGroups.length > 0) {
-    const selections = item.variantSelections ?? [];
-    const selectionMap = new Map(selections.map((selection) => [selection.groupId, selection.optionId]));
-    const missingGroup = product.variantGroups.find((group) => group.isRequired && !selectionMap.get(group.masterVariantId));
-    if (missingGroup) return { ok: false, error: `Pilih varian ${missingGroup.masterVariant.name} terlebih dahulu` };
-
-    selectedVariantSnapshots = product.variantGroups
-      .map((group) => {
-        const optionId = selectionMap.get(group.masterVariantId);
-        if (!optionId) return null;
-        const option = group.masterVariant.options.find((itemOption) => itemOption.id === optionId);
-        if (!option) return null;
-        return {
-          masterVariantId: group.masterVariant.id,
-          masterVariantOptionId: option.id,
-          groupName: group.masterVariant.name,
-          optionName: option.name,
-          priceAdjustment: option.priceAdjustment,
-        };
-      })
-      .filter((snapshot): snapshot is NonNullable<typeof snapshot> => Boolean(snapshot));
-
-    if (selectedVariantSnapshots.length !== selections.length) {
-      return { ok: false, error: "Pilihan varian tidak valid untuk produk ini" };
-    }
-
-    priceAdjustment = selectedVariantSnapshots.reduce((sum, snapshot) => sum + snapshot.priceAdjustment, 0);
-    variantName = selectedVariantSnapshots.map((snapshot) => `${snapshot.groupName}: ${snapshot.optionName}`).join(", ");
-  }
-
-  if (item.variantId && selectedVariantSnapshots.length === 0) {
-    const variant = await prisma.productVariant.findUnique({
-      where: { id: item.variantId },
-      select: { id: true, name: true, priceAdjustment: true },
-    });
-    if (!variant) return { ok: false, error: "Varian tidak ditemukan" };
-    variantName = variant.name;
-    priceAdjustment = variant.priceAdjustment;
-  }
-
-  let toppings: { id: string; name: string; price: number }[] = [];
-  if (item.toppingIds && item.toppingIds.length > 0) {
-    const fetchedToppings = await prisma.productTopping.findMany({
-      where: { id: { in: item.toppingIds } },
-      select: { id: true, name: true, price: true },
-    });
-    toppings = fetchedToppings;
-  }
-
-  const toppingTotal = toppings.reduce((sum, topping) => sum + topping.price, 0);
-  const price = product.basePrice + priceAdjustment + toppingTotal;
-  const subtotal = price * item.quantity;
+  const subtotal = resolved.price * item.quantity;
 
   await prisma.orderItem.create({
     data: {
@@ -664,13 +711,13 @@ export async function addOrderItem(
       productId: item.productId,
       variantId: item.variantId,
       name: product.name,
-      variantName: variantName ?? null,
-      price,
+      variantName: resolved.variantName ?? null,
+      price: resolved.price,
       quantity: item.quantity,
       subtotal,
       notes: item.notes,
       variants: {
-        create: selectedVariantSnapshots.map((snapshot) => ({
+        create: resolved.selectedVariantSnapshots.map((snapshot) => ({
           masterVariantId: snapshot.masterVariantId,
           masterVariantOptionId: snapshot.masterVariantOptionId,
           groupName: snapshot.groupName,
@@ -679,7 +726,7 @@ export async function addOrderItem(
         })),
       },
       toppings: {
-        create: toppings.map((t) => ({
+        create: resolved.toppings.map((t) => ({
           toppingId: t.id,
           name: t.name,
           price: t.price,
@@ -689,6 +736,124 @@ export async function addOrderItem(
   });
 
   await recalculateOrderTotals(orderId);
+  return { ok: true };
+}
+
+export async function updateOrderItem(
+  orderItemId: string,
+  updates: {
+    variantId?: string;
+    variantSelections?: Array<{ groupId: string; optionId: string }>;
+    toppingIds?: string[];
+    quantity: number;
+    notes?: string;
+  }
+): Promise<{ ok: boolean; error?: string }> {
+  const existing = await prisma.orderItem.findUnique({
+    where: { id: orderItemId },
+    include: {
+      order: { select: { id: true, outletId: true, status: true } },
+      product: {
+        select: {
+          id: true,
+          name: true,
+          basePrice: true,
+          trackStock: true,
+          variantGroups: {
+            include: {
+              masterVariant: {
+                include: {
+                  options: {
+                    where: { isActive: true },
+                    orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+                  },
+                },
+              },
+            },
+            orderBy: { sortOrder: "asc" },
+          },
+        },
+      },
+    },
+  });
+
+  if (!existing) return { ok: false, error: "Item tidak ditemukan" };
+  if (existing.order.status === "PAID") {
+    return { ok: false, error: "Pesanan sudah dibayar" };
+  }
+
+  const nextQty = Math.max(1, Math.floor(updates.quantity || 1));
+
+  if (existing.product.trackStock) {
+    let stock = await prisma.stock.findFirst({
+      where: {
+        outletId: existing.order.outletId,
+        productId: existing.productId,
+        variantId: updates.variantId ?? null,
+      },
+      select: { quantity: true },
+    });
+    if (!stock && updates.variantId) {
+      stock = await prisma.stock.findFirst({
+        where: { outletId: existing.order.outletId, productId: existing.productId, variantId: null },
+        select: { quantity: true },
+      });
+    }
+    const otherItems = await prisma.orderItem.aggregate({
+      where: {
+        orderId: existing.orderId,
+        productId: existing.productId,
+        id: { not: orderItemId },
+      },
+      _sum: { quantity: true },
+    });
+    const available = stock?.quantity ?? 0;
+    if ((otherItems._sum.quantity ?? 0) + nextQty > available) {
+      return {
+        ok: false,
+        error: `Stok ${existing.product.name} hanya tersisa ${available}`,
+      };
+    }
+  }
+
+  const resolved = await resolveOrderItemPricing(existing.product, updates);
+  if (!resolved.ok) return resolved;
+
+  const trimmedNote = updates.notes?.trim().slice(0, 160) || null;
+
+  await prisma.$transaction(async (tx) => {
+    await tx.orderItemVariant.deleteMany({ where: { orderItemId } });
+    await tx.orderItemTopping.deleteMany({ where: { orderItemId } });
+    await tx.orderItem.update({
+      where: { id: orderItemId },
+      data: {
+        variantId: updates.variantId ?? null,
+        variantName: resolved.variantName ?? null,
+        price: resolved.price,
+        quantity: nextQty,
+        subtotal: resolved.price * nextQty,
+        notes: trimmedNote,
+        variants: {
+          create: resolved.selectedVariantSnapshots.map((snapshot) => ({
+            masterVariantId: snapshot.masterVariantId,
+            masterVariantOptionId: snapshot.masterVariantOptionId,
+            groupName: snapshot.groupName,
+            optionName: snapshot.optionName,
+            priceAdjustment: snapshot.priceAdjustment,
+          })),
+        },
+        toppings: {
+          create: resolved.toppings.map((t) => ({
+            toppingId: t.id,
+            name: t.name,
+            price: t.price,
+          })),
+        },
+      },
+    });
+  });
+
+  await recalculateOrderTotals(existing.orderId);
   return { ok: true };
 }
 
@@ -1315,6 +1480,117 @@ export async function getHourlyStats(
   }
 
   return result;
+}
+
+export type ReportScope = "SHIFT" | "TODAY" | "ALL";
+
+export async function getPosTransactionReport(params: {
+  sessionId?: string;
+  outletId: string;
+  scope: ReportScope;
+}) {
+  const { jakartaDayRange } = await import("@/lib/expenses");
+  const { jakartaDateKey } = await import("@/lib/mobile-shift");
+
+  const session = params.sessionId
+    ? await prisma.cashierSession.findUnique({
+        where: { id: params.sessionId },
+        select: { id: true, openedAt: true, closedAt: true, initialCash: true, closingCash: true },
+      })
+    : null;
+
+  let where: Prisma.OrderWhereInput;
+  if (params.scope === "SHIFT") {
+    if (!params.sessionId) {
+      where = { id: "__none__" };
+    } else {
+      where = { cashierSessionId: params.sessionId, status: "PAID" };
+    }
+  } else if (params.scope === "TODAY") {
+    const todayKey = jakartaDateKey(new Date());
+    const { start, end } = jakartaDayRange(todayKey);
+    where = {
+      outletId: params.outletId,
+      status: "PAID",
+      paidAt: { gte: start, lte: end },
+    };
+  } else {
+    where = {
+      outletId: params.outletId,
+      status: "PAID",
+    };
+  }
+
+  const orders = await prisma.order.findMany({
+    where,
+    include: {
+      table: { select: { name: true } },
+      customer: { select: { name: true } },
+      employee: { select: { name: true } },
+      items: {
+        include: {
+          toppings: true,
+        },
+      },
+      payment: true,
+    },
+    orderBy: [{ paidAt: "desc" }, { createdAt: "desc" }],
+    take: 200,
+  });
+
+  const totalOrders = orders.length;
+  const totalRevenue = orders.reduce((sum, o) => sum + o.totalAmount, 0);
+
+  let cashRevenue = 0;
+  let qrisRevenue = 0;
+  let otherRevenue = 0;
+
+  const hourMap = new Map<number, { count: number; total: number }>();
+
+  for (const order of orders) {
+    if (order.payment) {
+      const method = order.payment.method.toUpperCase();
+      if (method === "CASH") cashRevenue += order.totalAmount;
+      else if (method === "QRIS" || method === "QRIS_STATIC") qrisRevenue += order.totalAmount;
+      else otherRevenue += order.totalAmount;
+    }
+
+    const timeRef = order.paidAt ?? order.createdAt;
+    const hourStr = new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Asia/Jakarta",
+      hour: "2-digit",
+      hour12: false,
+    }).format(new Date(timeRef));
+    const hour = Number.parseInt(hourStr, 10) % 24;
+    const existing = hourMap.get(hour) ?? { count: 0, total: 0 };
+    hourMap.set(hour, {
+      count: existing.count + 1,
+      total: existing.total + order.totalAmount,
+    });
+  }
+
+  const hourlyStats: { hour: number; count: number; total: number }[] = [];
+  for (let h = 0; h < 24; h++) {
+    const data = hourMap.get(h) ?? { count: 0, total: 0 };
+    hourlyStats.push({ hour: h, ...data });
+  }
+
+  return {
+    summary: {
+      shiftId: session?.id ?? "",
+      openedAt: session?.openedAt ?? new Date(),
+      closedAt: session?.closedAt ?? null,
+      initialCash: session?.initialCash ?? 0,
+      closingCash: session?.closingCash ?? null,
+      totalOrders,
+      totalRevenue,
+      cashRevenue,
+      qrisRevenue,
+      otherRevenue,
+    } satisfies ShiftSummary,
+    orders,
+    hourlyStats,
+  };
 }
 
 export async function getPaymentMethods(businessId: string) {
