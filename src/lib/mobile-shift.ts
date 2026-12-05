@@ -49,15 +49,27 @@ export async function activeShift(context: MobileAuthContext) {
 export async function shiftSnapshot(sessionId: string) {
   const session = await prisma.cashierSession.findUnique({ where: { id: sessionId } });
   if (!session) return null;
-  const orders = await prisma.order.findMany({
-    where: { cashierSessionId: session.id, status: "PAID" },
-    include: { payment: { select: { method: true } } },
-  });
+  const todayWindow = reportWindow(jakartaDateKey(new Date()));
+  const [orders, expenseAgg] = await Promise.all([
+    prisma.order.findMany({
+      where: { cashierSessionId: session.id, status: "PAID" },
+      include: { payment: { select: { method: true } } },
+    }),
+    prisma.dailyExpense.aggregate({
+      where: {
+        businessId: session.businessId,
+        outletId: session.outletId,
+        expenseDate: { gte: todayWindow.start, lt: todayWindow.end },
+      },
+      _sum: { amount: true },
+    }),
+  ]);
   const cashSales = orders
     .filter((order) => order.payment?.method.toUpperCase() === "CASH")
     .reduce((total, order) => total + order.totalAmount, 0);
   const totalRevenue = orders.reduce((total, order) => total + order.totalAmount, 0);
   const expectedCash = session.initialCash + cashSales;
+  const todayExpenseTotal = Math.round(expenseAgg._sum.amount ?? 0);
   return {
     id: session.id,
     outletId: session.outletId,
@@ -67,6 +79,8 @@ export async function shiftSnapshot(sessionId: string) {
     initialCash: Math.round(session.initialCash),
     closingCash: session.closingCash == null ? null : Math.round(session.closingCash),
     expectedCash: Math.round(session.expectedCash ?? expectedCash),
+    todayExpenseTotal,
+    expectedCashAfterExpenses: Math.round(Math.max(0, expectedCash - todayExpenseTotal)),
     difference: session.difference == null ? null : Math.round(session.difference),
     cashSales: Math.round(cashSales),
     totalRevenue: Math.round(totalRevenue),
