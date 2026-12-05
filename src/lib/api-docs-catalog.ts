@@ -766,6 +766,289 @@ export const API_ENDPOINTS: ApiEndpointDoc[] = [
     ],
   },
 
+  {
+    id: "v1-kasir-customers-list",
+    group: "sync",
+    method: "GET",
+    path: "/api/v1/kasir/customers",
+    title: "Cari / List Pelanggan Kasir (Android)",
+    summary: "Mencari dan mengambil daftar pelanggan aktif bisnis beserta total kunjungan & total belanja.",
+    auth: "bearer",
+    queryParams: [
+      { name: "search", type: "string", required: false, description: "Filter nama, nomor HP, atau email pelanggan" },
+      { name: "limit", type: "number", required: false, defaultValue: "30", description: "Maksimal data per halaman (1-100)" },
+      { name: "offset", type: "number", required: false, defaultValue: "0", description: "Offset pagination" },
+    ],
+    responses: [
+      {
+        status: 200,
+        label: "Daftar Pelanggan",
+        body: JSON.stringify(
+          {
+            customers: [
+              { id: "cust_01", name: "Budi Santoso", phone: "08123456789", totalVisits: 4, totalSpent: 150000 },
+            ],
+            pagination: { limit: 30, offset: 0, totalCount: 1, hasMore: false },
+            serverTime: 1764911750000,
+          },
+          null,
+          2,
+        ),
+      },
+    ],
+  },
+  {
+    id: "v1-kasir-customers-create",
+    group: "sync",
+    method: "POST",
+    path: "/api/v1/kasir/customers",
+    title: "Tambah Pelanggan Baru dari Kasir (Android)",
+    summary: "Menambahkan pelanggan baru dari layar kasir Android (otomatis mencatat syncChange).",
+    auth: "bearer",
+    requestExample: JSON.stringify(
+      {
+        name: "Rina Wijaya",
+        phone: "081299988877",
+        email: "rina@contoh.com",
+        notes: "Less sugar",
+      },
+      null,
+      2,
+    ),
+    responses: [
+      {
+        status: 201,
+        label: "Pelanggan Dibuat",
+        body: JSON.stringify(
+          {
+            customer: { id: "cust_02", name: "Rina Wijaya", phone: "081299988877" },
+            serverTime: 1764911750000,
+          },
+          null,
+          2,
+        ),
+      },
+    ],
+  },
+  {
+    id: "v1-kasir-tables-status",
+    group: "sync",
+    method: "GET",
+    path: "/api/v1/kasir/tables",
+    title: "Status Meja & Pesanan Tertahan (Android)",
+    summary: "Mengambil status real-time meja outlet (AVAILABLE, OCCUPIED, BILL_REQUESTED) beserta daftar pesanan belum dibayar (heldOrders).",
+    auth: "bearer",
+    queryParams: [
+      { name: "outletId", type: "string", required: false, description: "Opsional ID outlet (default outlet aktif perangkat)" },
+    ],
+    responses: [
+      {
+        status: 200,
+        label: "Status Meja & Held Orders",
+        body: JSON.stringify(
+          {
+            outletId: "out_01",
+            tables: [
+              { id: "tbl_01", name: "Meja 1", capacity: 4, status: "OCCUPIED", orderId: "ord_draft_01", orderNumber: "TRX-20261205-0002", itemCount: 2, totalAmount: 55000 },
+            ],
+            heldOrders: [],
+            serverTime: 1764911750000,
+          },
+          null,
+          2,
+        ),
+      },
+    ],
+  },
+  {
+    id: "v1-kasir-orders-hold-list",
+    group: "sync",
+    method: "GET",
+    path: "/api/v1/kasir/orders/hold",
+    title: "Daftar Pesanan Tertahan / Open Bill (Android)",
+    summary: "Mengambil daftar pesanan DRAFT/ACTIVE yang tersimpan untuk outlet.",
+    auth: "bearer",
+    queryParams: [
+      { name: "outletId", type: "string", required: false, description: "Opsional ID outlet" },
+    ],
+    responses: [
+      {
+        status: 200,
+        label: "Daftar Held Orders",
+        body: JSON.stringify(
+          {
+            outletId: "out_01",
+            heldOrders: [
+              { id: "ord_draft_01", orderNumber: "TRX-20261205-0002", orderType: "DINE_IN", tableName: "Meja 1", itemCount: 2, totalAmount: 55000 },
+            ],
+            serverTime: 1764911750000,
+          },
+          null,
+          2,
+        ),
+      },
+    ],
+  },
+  {
+    id: "v1-kasir-orders-hold-save",
+    group: "sync",
+    method: "POST",
+    path: "/api/v1/kasir/orders/hold",
+    title: "Simpan / Update Pesanan Tertahan / Open Bill (Android)",
+    summary: "Membuat atau memperbarui pesanan DRAFT (Dine-In/Takeaway, item, varian, topping, pelanggan, promo) sekaligus menghitung subtotal/pajak/service/diskon resmi di server.",
+    auth: "bearer",
+    requestExample: JSON.stringify(
+      {
+        outletId: "out_01",
+        tableId: "tbl_01",
+        orderType: "DINE_IN",
+        customerId: "cust_01",
+        promoCode: "WEEKEND10",
+        items: [
+          { productId: "prd_01", quantity: 2, notes: "Less ice" },
+        ],
+      },
+      null,
+      2,
+    ),
+    responses: [
+      {
+        status: 201,
+        label: "Draft Tersimpan",
+        body: JSON.stringify(
+          {
+            transaction: { id: "ord_draft_01", orderNumber: "TRX-20261205-0002", status: "DRAFT", totalAmount: 55000 },
+            serverTime: 1764911750000,
+          },
+          null,
+          2,
+        ),
+      },
+    ],
+  },
+  {
+    id: "v1-kasir-orders-detail",
+    group: "sync",
+    method: "GET",
+    path: "/api/v1/kasir/orders/{id}",
+    title: "Ambil Detail Order (Draft atau Lunas) (Android)",
+    summary: "Mengambil detail lengkap order (untuk lanjut edit open bill maupun lihat transaksi lunas).",
+    auth: "bearer",
+    responses: [
+      {
+        status: 200,
+        label: "Detail Order",
+        body: JSON.stringify({ transaction: { id: "ord_draft_01", status: "DRAFT" }, receipt: {}, serverTime: 1764911750000 }, null, 2),
+      },
+    ],
+  },
+  {
+    id: "v1-kasir-orders-cancel",
+    group: "sync",
+    method: "DELETE",
+    path: "/api/v1/kasir/orders/{id}",
+    title: "Batalkan Pesanan Tertahan / Draft (Android)",
+    summary: "Menghapus pesanan DRAFT yang belum dibayar dan mengembalikan kuota promo bila ada.",
+    auth: "bearer",
+    responses: [
+      {
+        status: 200,
+        label: "Draft Dibatalkan",
+        body: JSON.stringify({ ok: true, deletedOrderId: "ord_draft_01", serverTime: 1764911750000 }, null, 2),
+      },
+    ],
+  },
+  {
+    id: "v1-kasir-payments-qris",
+    group: "sync",
+    method: "POST",
+    path: "/api/v1/kasir/payments/qris",
+    title: "Buat Pembayaran QRIS Dinamis / Statis (Android)",
+    summary: "Membuat tagihan QRIS (via gateway Midtrans/Xendit jika aktif, atau QRIS Statis) untuk orderId yang ada atau langsung dari payload draft.",
+    auth: "bearer",
+    requestExample: JSON.stringify(
+      {
+        orderId: "ord_draft_01",
+      },
+      null,
+      2,
+    ),
+    responses: [
+      {
+        status: 200,
+        label: "Tagihan QRIS Dibuat",
+        body: JSON.stringify(
+          {
+            paymentId: "pay_01",
+            orderId: "ord_draft_01",
+            orderNumber: "TRX-20261205-0002",
+            method: "QRIS",
+            provider: "MIDTRANS",
+            isDynamicGateway: true,
+            status: "PENDING",
+            totalAmount: 55000,
+            qrUrl: "https://...",
+            externalId: "TRX-20261205-0002-1764911750000",
+            serverTime: 1764911750000,
+          },
+          null,
+          2,
+        ),
+      },
+    ],
+  },
+  {
+    id: "v1-kasir-payments-status",
+    group: "sync",
+    method: "GET",
+    path: "/api/v1/kasir/payments/{id}/status",
+    title: "Cek Status Pembayaran QRIS (Android)",
+    summary: "Polling status pembayaran QRIS (PENDING / PAID / FAILED / EXPIRED).",
+    auth: "bearer",
+    responses: [
+      {
+        status: 200,
+        label: "Status Pembayaran",
+        body: JSON.stringify(
+          {
+            paymentId: "pay_01",
+            orderId: "ord_draft_01",
+            status: "PAID",
+            totalAmount: 55000,
+            paidAt: 1764911750000,
+            serverTime: 1764911750000,
+          },
+          null,
+          2,
+        ),
+      },
+    ],
+  },
+  {
+    id: "v1-kasir-payments-confirm",
+    group: "sync",
+    method: "POST",
+    path: "/api/v1/kasir/payments/{id}/confirm",
+    title: "Konfirmasi Lunas QRIS Statis / Manual (Android)",
+    summary: "Menandai pembayaran QRIS PENDING menjadi PAID, memotong stok terlacak, dan mengembalikan data struk lengkap.",
+    auth: "bearer",
+    responses: [
+      {
+        status: 200,
+        label: "Pembayaran Lunas",
+        body: JSON.stringify(
+          {
+            transaction: { id: "ord_draft_01", status: "PAID", totalAmount: 55000 },
+            receipt: { businessName: "Bayaro Coffee Demo" },
+            serverTime: 1764911750000,
+          },
+          null,
+          2,
+        ),
+      },
+    ],
+  },
+
   // ─── PENGELUARAN HARIAN ─────────────────────────────────────────────────────
   {
     id: "v1-expenses-list",

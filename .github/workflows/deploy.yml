@@ -90,10 +90,16 @@ jobs:
     permissions:
       contents: read
       packages: write
+    outputs:
+      digest: ${{ steps.image.outputs.digest }}
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+
+      - name: Identify source tree
+        id: source
+        run: echo "tree=$(git rev-parse HEAD^{tree})" >> "$GITHUB_OUTPUT"
 
       - name: Set up Docker Buildx
         id: buildx
@@ -115,7 +121,7 @@ jobs:
 
       - name: Log in to Container Registry
         uses: docker/login-action@v4
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -134,14 +140,18 @@ jobs:
 
       - name: Build and push
         uses: docker/build-push-action@v6
+        id: image
         with:
           context: .
           push: ${{ github.event_name != 'pull_request' }}
           load: ${{ github.event_name == 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: |
+            type=registry,ref=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:cache-${{ steps.source.outputs.tree }}
+            type=registry,ref=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:cache-main
+            type=gha
+          cache-to: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('type=registry,ref={0}/{1}:cache-{2},mode=max,image-manifest=true,oci-mediatypes=true', env.REGISTRY, env.IMAGE_NAME, github.event_name == 'pull_request' && steps.source.outputs.tree || 'main') || '' }}
 
       - name: Smoke test runtime image
         if: github.event_name == 'pull_request'
@@ -180,25 +190,26 @@ jobs:
           AUTH_SECRET: ${{ secrets.AUTH_SECRET }}
           MOBILE_AUTH_SECRET: ${{ secrets.AUTH_SECRET }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          POS_APP_IMAGE: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ needs.build-and-push.outputs.digest }}
+          RELEASE_SHA: ${{ github.sha }}
         with:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
-          envs: GHCR_TOKEN,GITHUB_ACTOR,AUTH_SECRET,MOBILE_AUTH_SECRET,GEMINI_API_KEY
+          envs: GHCR_TOKEN,GITHUB_ACTOR,AUTH_SECRET,MOBILE_AUTH_SECRET,GEMINI_API_KEY,POS_APP_IMAGE,RELEASE_SHA
           script_stop: true
           script: |
             set -e
             cd /var/www/bayaro/pos-b
-            git stash
-            git pull origin main
+            git fetch origin main
+            git checkout --detach "$RELEASE_SHA"
             echo "AUTH_SECRET=${AUTH_SECRET}" > .env
             echo "MOBILE_AUTH_SECRET=${MOBILE_AUTH_SECRET}" >> .env
             echo "GEMINI_API_KEY=${GEMINI_API_KEY}" >> .env
+            echo "POS_APP_IMAGE=${POS_APP_IMAGE}" >> .env
             echo "${GHCR_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
             docker compose pull pos-app
-            docker compose up -d --no-build --remove-orphans
-            # Wait for container healthy then run migration once
-            echo "Waiting for pos-app to be ready..."
-            timeout 90 bash -c 'until docker exec pos-app npx prisma migrate deploy 2>&1; do sleep 3; done'
-            echo "✅ Migrations applied successfully"
-            docker image prune -f
+            docker compose up -d --no-build --no-deps pos-app
+            docker exec pos-app node node_modules/prisma/build/index.js migrate deploy
+            timeout 60 bash -c 'until curl --fail --silent --output /dev/null http://127.0.0.1:3002/login; do sleep 2; done'
+            test "$(docker inspect pos-app --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$RELEASE_SHA"

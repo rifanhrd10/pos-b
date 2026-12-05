@@ -23,7 +23,7 @@ export async function catalogSnapshot(
   changed?: Partial<Record<"category" | "product" | "outlet" | "customer" | "table", string[]>>
 ) {
   const primaryOutletId = context.selectedOutletId ?? context.outletIds[0];
-  const [categories, products, outlets, tables, customers, paymentMethods, promos] = await Promise.all([
+  const [categories, products, outlets, tables, customers, paymentMethods, promos, business, settings] = await Promise.all([
     prisma.category.findMany({
       where: {
         businessId: context.businessId,
@@ -100,6 +100,33 @@ export async function catalogSnapshot(
       },
       orderBy: [{ type: "asc" }, { name: "asc" }],
     }),
+    prisma.business.findUnique({
+      where: { id: context.businessId },
+      select: {
+        id: true,
+        name: true,
+        address: true,
+        phone: true,
+        logo: true,
+        taxRate: true,
+        serviceRate: true,
+      },
+    }),
+    prisma.businessSettings.findUnique({
+      where: { businessId: context.businessId },
+      select: {
+        receiptHeader1: true,
+        receiptHeader2: true,
+        receiptHeader3: true,
+        receiptFooter: true,
+        receiptShowLogo: true,
+        receiptShowAddress: true,
+        receiptShowPhone: true,
+        receiptShowKasir: true,
+        receiptThankYou: true,
+        autoPrintReceipt: true,
+      },
+    }),
   ]);
 
   return {
@@ -118,6 +145,7 @@ export async function catalogSnapshot(
       description: item.description,
       basePrice: Math.round(item.basePrice),
       imageUrl: mobileImageUrl(item.image),
+      trackStock: item.trackStock,
       stockQuantity: item.stocks.reduce((sum, stock) => sum + stock.quantity, 0),
       isActive: item.isActive,
       variantGroups: item.variantGroups.map((group) => ({
@@ -229,6 +257,31 @@ export async function catalogSnapshot(
       updatedAt: item.updatedAt.getTime(),
       deletedAt: null as number | null,
     })),
+    business: business
+      ? {
+          id: business.id,
+          name: business.name,
+          address: business.address,
+          phone: business.phone,
+          logoUrl: mobileImageUrl(business.logo),
+          taxRate: business.taxRate,
+          serviceRate: business.serviceRate,
+        }
+      : null,
+    receiptSettings: settings
+      ? {
+          header1: settings.receiptHeader1,
+          header2: settings.receiptHeader2,
+          header3: settings.receiptHeader3,
+          footer: settings.receiptFooter,
+          showLogo: settings.receiptShowLogo,
+          showAddress: settings.receiptShowAddress,
+          showPhone: settings.receiptShowPhone,
+          showKasir: settings.receiptShowKasir,
+          thankYou: settings.receiptThankYou,
+          autoPrintReceipt: settings.autoPrintReceipt,
+        }
+      : null,
   };
 }
 
