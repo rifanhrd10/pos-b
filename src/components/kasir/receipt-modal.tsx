@@ -71,6 +71,7 @@ interface ReceiptModalProps {
   };
   paperWidth?: PaperWidth;
   autoPrint?: boolean;
+  isReprint?: boolean;
   onPrint?: () => void;
   onClose: () => void;
 }
@@ -114,6 +115,7 @@ export function ReceiptModal({
   receiptSettings,
   paperWidth: paperWidthProp = 58,
   autoPrint = false,
+  isReprint = false,
   onPrint,
   onClose,
 }: ReceiptModalProps) {
@@ -130,6 +132,19 @@ export function ReceiptModal({
   useEffect(() => {
     setMounted(true);
   }, []);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (showBtConfirm) {
+        setShowBtConfirm(false);
+        return;
+      }
+      onClose();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onClose, showBtConfirm]);
 
   useEffect(() => {
     if (!autoPrint || autoPrintedRef.current) return;
@@ -392,14 +407,32 @@ export function ReceiptModal({
         )}
 
       {/* Modal UI */}
-      <div className="no-print fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-        <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl overflow-hidden border border-slate-100 flex flex-col max-h-[90vh]">
+      <div
+        onClick={onClose}
+        className="no-print fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center z-50 p-4"
+      >
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="w-full max-w-md bg-white rounded-2xl shadow-2xl overflow-hidden border border-slate-100 flex flex-col max-h-[90vh]"
+        >
           {/* Success Header */}
-          <div className="bg-gradient-to-r from-blue-600 to-indigo-600 p-6 text-white text-center flex flex-col items-center flex-shrink-0">
+          <div className="relative bg-gradient-to-r from-blue-600 to-indigo-600 p-6 text-white text-center flex flex-col items-center flex-shrink-0">
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Tutup modal struk"
+              className="absolute top-3.5 right-3.5 p-1.5 rounded-lg text-white/80 hover:text-white hover:bg-white/15 transition-colors cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
             <CheckCircle2 className="w-12 h-12 text-white mb-2" />
-            <h3 className="text-lg font-bold tracking-tight">Pembayaran Sukses!</h3>
+            <h3 className="text-lg font-bold tracking-tight">
+              {isReprint ? "Detail Struk Transaksi" : "Pembayaran Sukses!"}
+            </h3>
             <p className="text-xs text-blue-100 mt-1">
-              Transaksi berhasil diproses.
+              {isReprint
+                ? "Pratinjau & cetak ulang struk."
+                : "Transaksi berhasil diproses."}
             </p>
           </div>
 
@@ -629,13 +662,32 @@ export function ReceiptModal({
               </button>
             )}
 
-            <button
-              onClick={onClose}
-              className="w-full py-3 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white font-bold text-xs rounded-xl transition-all shadow-md shadow-blue-100 flex items-center justify-center gap-1.5 cursor-pointer"
-              type="button"
-            >
-              <RefreshCw className="w-3.5 h-3.5" /> Buat Transaksi Baru
-            </button>
+            {isReprint ? (
+              <button
+                onClick={onClose}
+                className="w-full py-3 bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                type="button"
+              >
+                <X className="w-3.5 h-3.5" /> Tutup
+              </button>
+            ) : (
+              <div className="flex gap-2">
+                <button
+                  onClick={onClose}
+                  className="px-4 py-3 border border-slate-200 hover:bg-slate-50 text-slate-600 font-semibold text-xs rounded-xl transition-colors cursor-pointer"
+                  type="button"
+                >
+                  Tutup
+                </button>
+                <button
+                  onClick={onClose}
+                  className="flex-1 py-3 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white font-bold text-xs rounded-xl transition-all shadow-md shadow-blue-100 flex items-center justify-center gap-1.5 cursor-pointer"
+                  type="button"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" /> Buat Transaksi Baru
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </div>

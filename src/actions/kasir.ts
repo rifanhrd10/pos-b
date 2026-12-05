@@ -171,6 +171,7 @@ export async function verifyPin(
   employeeId: string,
   pin: string
 ): Promise<{ ok: boolean; error?: string }> {
+  const { verifyEmployeePin } = await import("@/lib/mobile-pin");
   const employee = await prisma.employee.findUnique({
     where: { id: employeeId },
     select: { pin: true },
@@ -178,7 +179,7 @@ export async function verifyPin(
   if (!employee) return { ok: false, error: "Karyawan tidak ditemukan" };
   if (!employee.pin) return { ok: false, error: "PIN belum diatur" };
 
-  const valid = await bcrypt.compare(pin, employee.pin);
+  const valid = await verifyEmployeePin(employeeId, employee.pin, pin);
   if (!valid) return { ok: false, error: "PIN salah" };
   return { ok: true };
 }

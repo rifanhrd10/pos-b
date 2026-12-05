@@ -1,7 +1,7 @@
 "use server";
 
 import { prisma } from "@/lib/prisma";
-import bcrypt from "bcryptjs";
+import { verifyEmployeePin } from "@/lib/mobile-pin";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
@@ -104,7 +104,7 @@ export async function verifyKasirEntryPin(
     if (!employee.isActive) continue;
     if (!employee.pin) continue;
 
-    const pinMatch = await bcrypt.compare(pin, employee.pin);
+    const pinMatch = await verifyEmployeePin(employee.id, employee.pin, pin);
     if (!pinMatch) continue;
 
     // Check pos.access permission

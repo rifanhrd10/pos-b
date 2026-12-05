@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Search, ChevronLeft, Layers, Plus, ShoppingBag, X } from "lucide-react";
 import type { PosProduct } from "@/actions/kasir";
 import { emitToast } from "@/components/ui/toast-provider";
@@ -41,6 +41,17 @@ export function ProductCatalog({
   const [selectedVariantId, setSelectedVariantId] = useState<string | null>(null);
   const [selectedVariantOptions, setSelectedVariantOptions] = useState<Record<string, string>>({});
   const [selectedToppingIds, setSelectedToppingIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    if (!pickerProduct) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setPickerProduct(null);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [pickerProduct]);
 
   // Filter products
   const filteredProducts = products.filter((p) => {
@@ -287,8 +298,14 @@ export function ProductCatalog({
 
       {/* Variant/Topping Picker Modal */}
       {pickerProduct && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-2xl p-6 w-full max-w-md max-h-[90vh] overflow-y-auto shadow-2xl">
+        <div
+          onClick={() => setPickerProduct(null)}
+          className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white border border-slate-200 rounded-2xl p-6 w-full max-w-md max-h-[90vh] overflow-y-auto shadow-2xl"
+          >
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-lg font-bold text-slate-800">{pickerProduct.name}</h3>
               <button
@@ -422,13 +439,22 @@ export function ProductCatalog({
                   {formatCurrency(getTotalPrice())}
                 </span>
               </div>
-              <button
-                onClick={handleAddFromPicker}
-                className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm rounded-xl transition-all cursor-pointer active:scale-95 shadow-lg shadow-blue-100"
-                type="button"
-              >
-                Tambah ke Pesanan
-              </button>
+              <div className="flex gap-2.5">
+                <button
+                  onClick={() => setPickerProduct(null)}
+                  className="px-5 py-3 border border-slate-200 hover:bg-slate-50 text-slate-600 font-semibold text-sm rounded-xl transition-colors cursor-pointer"
+                  type="button"
+                >
+                  Batal
+                </button>
+                <button
+                  onClick={handleAddFromPicker}
+                  className="flex-1 py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm rounded-xl transition-all cursor-pointer active:scale-95 shadow-lg shadow-blue-100"
+                  type="button"
+                >
+                  Tambah ke Pesanan
+                </button>
+              </div>
             </div>
           </div>
         </div>

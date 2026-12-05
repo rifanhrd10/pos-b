@@ -39,7 +39,7 @@ export function PinEntryClient({ outletId, outletName }: PinEntryClientProps) {
           Masukkan PIN
         </h2>
         <p className="text-slate-500 text-sm mt-2">
-          Masukkan PIN 4 digit Anda untuk masuk ke{" "}
+          Masukkan PIN 4-6 digit Anda untuk masuk ke{" "}
           <span className="text-slate-700 font-medium">{outletName}</span>
         </p>
       </div>
