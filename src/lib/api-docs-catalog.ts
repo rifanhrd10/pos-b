@@ -940,6 +940,111 @@ export const API_ENDPOINTS: ApiEndpointDoc[] = [
 
   // ─── REPORTS ────────────────────────────────────────────────────────────────
   {
+    id: "v1-kasir-history",
+    group: "reports",
+    method: "GET",
+    path: "/api/v1/kasir/history",
+    title: "Riwayat Transaksi Kasir (Android)",
+    summary: "Mengambil daftar riwayat transaksi lunas lengkap beserta ringkasan omset, tren per jam, detail item/varian/topping/promo, dan pagination.",
+    auth: "bearer",
+    queryParams: [
+      { name: "scope", type: "SHIFT | TODAY | ALL", required: false, description: "Cakupan transaksi: SHIFT (shift aktif kasir), TODAY (semua kasir outlet hari ini, default), ALL (semua riwayat outlet)" },
+      { name: "outletId", type: "string", required: false, description: "Filter ID outlet yang dimiliki kasir/perangkat" },
+      { name: "sessionId", type: "string", required: false, description: "ID sesi shift tertentu saat scope=SHIFT" },
+      { name: "method", type: "ALL | CASH | QRIS | OTHER", required: false, description: "Filter metode pembayaran (atau nama metode spesifik)" },
+      { name: "search", type: "string", required: false, description: "Cari nomor order, customer, kasir, meja, atau nama item" },
+      { name: "date", type: "YYYY-MM-DD", required: false, description: "Filter khusus 1 tanggal WIB" },
+      { name: "startDate", type: "YYYY-MM-DD", required: false, description: "Tanggal awal filter WIB" },
+      { name: "endDate", type: "YYYY-MM-DD", required: false, description: "Tanggal akhir filter WIB" },
+      { name: "limit", type: "number", required: false, description: "Jumlah item per halaman (1-200, default 50)" },
+      { name: "offset", type: "number", required: false, description: "Offset pagination (default 0)" },
+    ],
+    responses: [
+      {
+        status: 200,
+        label: "Daftar Riwayat Transaksi Kasir",
+        body: JSON.stringify(
+          {
+            filters: {
+              scope: "TODAY",
+              outletId: "out_01",
+              sessionId: null,
+              method: "ALL",
+              date: "2026-12-05",
+              startDate: null,
+              endDate: null,
+              search: null,
+            },
+            summary: {
+              totalOrders: 12,
+              totalRevenue: 450000,
+              cashRevenue: 250000,
+              qrisRevenue: 200000,
+              otherRevenue: 0,
+              averageTransaction: 37500,
+              openedAt: null,
+            },
+            pagination: {
+              limit: 50,
+              offset: 0,
+              totalCount: 12,
+              hasMore: false,
+            },
+            items: [
+              {
+                id: "ord_01",
+                orderNumber: "TRX-20261205-0001",
+                orderType: "DINE_IN",
+                tableName: "Meja 2",
+                kasirName: "Demo Kasir",
+                totalAmount: 25300,
+                payment: { method: "QRIS", status: "PAID" },
+              },
+            ],
+            serverTime: 1764911750000,
+          },
+          null,
+          2,
+        ),
+      },
+    ],
+  },
+  {
+    id: "v1-kasir-history-detail",
+    group: "reports",
+    method: "GET",
+    path: "/api/v1/kasir/history/{id}",
+    title: "Detail & Struk Transaksi Kasir (Android)",
+    summary: "Mengambil detail lengkap satu transaksi (item, varian, topping, promo, pembayaran) beserta pengaturan header/footer struk untuk reprint di Android.",
+    auth: "bearer",
+    responses: [
+      {
+        status: 200,
+        label: "Detail Transaksi & Konfigurasi Struk",
+        body: JSON.stringify(
+          {
+            transaction: {
+              id: "ord_01",
+              orderNumber: "TRX-20261205-0001",
+              kasirName: "Demo Kasir",
+              totalAmount: 25300,
+              items: [],
+            },
+            receipt: {
+              businessName: "Bayaro Coffee Demo",
+              businessAddress: "Jl. Sudirman No. 1",
+              businessPhone: "021-7654321",
+              settings: { showLogo: true, thankYou: "Terima kasih!" },
+            },
+            serverTime: 1764911750000,
+          },
+          null,
+          2,
+        ),
+      },
+    ],
+  },
+  {
     id: "v1-reports-cashier-daily",
     group: "reports",
     method: "GET",
