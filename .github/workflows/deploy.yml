@@ -19,7 +19,56 @@ env:
   IMAGE_NAME: ${{ github.repository }}
 
 jobs:
+  release-source:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      digest: ${{ steps.reuse.outputs.digest }}
+      revision: ${{ steps.reuse.outputs.revision }}
+    steps:
+      - name: Find verified image for identical source
+        id: reuse
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const tree = (await github.rest.git.getCommit({ owner, repo, commit_sha: context.sha })).data.tree.sha;
+            const prs = (await github.rest.repos.listPullRequestsAssociatedWithCommit({ owner, repo, commit_sha: context.sha })).data;
+            for (const pr of prs) {
+              if (!pr.merged_at || pr.merge_commit_sha !== context.sha || pr.head.repo?.full_name !== `${owner}/${repo}`) continue;
+              const runs = (await github.rest.actions.listWorkflowRuns({ owner, repo, workflow_id: 'deploy.yml', event: 'pull_request', head_sha: pr.head.sha, status: 'success', per_page: 10 })).data.workflow_runs;
+              for (const run of runs) {
+                const artifacts = (await github.rest.actions.listWorkflowRunArtifacts({ owner, repo, run_id: run.id })).data.artifacts;
+                const artifact = artifacts.find(a => a.name === 'verified-release' && !a.expired);
+                if (!artifact) continue;
+                const download = await github.rest.actions.downloadArtifact({ owner, repo, artifact_id: artifact.id, archive_format: 'zip' });
+                const fs = require('fs');
+                const os = require('os');
+                const path = require('path');
+                const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'verified-release-'));
+                try {
+                  fs.writeFileSync(path.join(dir, 'release.zip'), Buffer.from(download.data));
+                  const result = await exec.getExecOutput('unzip', ['-p', path.join(dir, 'release.zip'), 'release.json']);
+                  const release = JSON.parse(result.stdout);
+                  if (release.tree !== tree || !/^sha256:[a-f0-9]{64}$/.test(release.digest) || !/^[a-f0-9]{40}$/.test(release.revision)) continue;
+                  core.setOutput('digest', release.digest);
+                  core.setOutput('revision', release.revision);
+                  core.notice(`Reusing verified PR #${pr.number} image ${release.digest}; source tree ${tree}`);
+                  return;
+                } finally {
+                  fs.rmSync(dir, { recursive: true, force: true });
+                }
+              }
+            }
+            core.notice('No verified image for this source tree; running full validation and build.');
+
   check-migrations:
+    needs: release-source
+    if: needs.release-source.outputs.digest == ''
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -61,6 +110,8 @@ jobs:
             --exit-code
 
   check-app:
+    needs: release-source
+    if: needs.release-source.outputs.digest == ''
     runs-on: ubuntu-latest
     env:
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/bayaro_pos_test
@@ -85,13 +136,16 @@ jobs:
         run: npx tsc --noEmit --incremental false
 
   build-and-push:
+    needs: release-source
+    if: needs.release-source.outputs.digest == ''
     runs-on: ubuntu-latest
-    # Validate the same runtime image on PRs; publish it only from main.
+    # Internal PR images are deployed by digest only after all checks pass.
     permissions:
       contents: read
       packages: write
     outputs:
       digest: ${{ steps.image.outputs.digest }}
+      tree: ${{ steps.source.outputs.tree }}
 
     steps:
       - name: Checkout code
@@ -143,20 +197,19 @@ jobs:
         id: image
         with:
           context: .
-          push: ${{ github.event_name != 'pull_request' }}
-          load: ${{ github.event_name == 'pull_request' }}
+          push: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+          load: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: |
-            type=registry,ref=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:cache-${{ steps.source.outputs.tree }}
             type=registry,ref=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:cache-main
             type=gha
-          cache-to: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('type=registry,ref={0}/{1}:cache-{2},mode=max,image-manifest=true,oci-mediatypes=true', env.REGISTRY, env.IMAGE_NAME, github.event_name == 'pull_request' && steps.source.outputs.tree || 'main') || '' }}
+          cache-to: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('type=registry,ref={0}/{1}:cache-main,mode=max,image-manifest=true,oci-mediatypes=true', env.REGISTRY, env.IMAGE_NAME) || '' }}
 
       - name: Smoke test runtime image
-        if: github.event_name == 'pull_request'
+        if: always() && steps.image.outcome == 'success'
         env:
-          IMAGE_TAG: ${{ fromJSON(steps.meta.outputs.json).tags[0] }}
+          IMAGE_TAG: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('{0}/{1}@{2}', env.REGISTRY, env.IMAGE_NAME, steps.image.outputs.digest) || fromJSON(steps.meta.outputs.json).tags[0] }}
         run: |
           set -euo pipefail
           trap 'docker logs pos-smoke; docker rm -f pos-smoke' EXIT
@@ -177,9 +230,27 @@ jobs:
             })().catch(error => { console.error(error); process.exit(1); });'
           docker exec pos-smoke node node_modules/prisma/build/index.js --version
 
+      - name: Record verified image
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          DIGEST: ${{ steps.image.outputs.digest }}
+          TREE: ${{ steps.source.outputs.tree }}
+          REVISION: ${{ github.sha }}
+        run: jq -n '{digest:env.DIGEST,tree:env.TREE,revision:env.REVISION}' > release.json
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        with:
+          name: verified-release
+          path: release.json
+          retention-days: 7
+
   deploy:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    needs: [check-migrations, check-app, build-and-push]
+    if: >-
+      always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
+      needs.release-source.result == 'success' &&
+      (needs.release-source.outputs.digest != '' ||
+      (needs.check-migrations.result == 'success' && needs.check-app.result == 'success' && needs.build-and-push.result == 'success'))
+    needs: [release-source, check-migrations, check-app, build-and-push]
     runs-on: ubuntu-latest
     steps:
       - name: Deploy to VPS
@@ -190,13 +261,14 @@ jobs:
           AUTH_SECRET: ${{ secrets.AUTH_SECRET }}
           MOBILE_AUTH_SECRET: ${{ secrets.AUTH_SECRET }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          POS_APP_IMAGE: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ needs.build-and-push.outputs.digest }}
+          POS_APP_IMAGE: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ needs.release-source.outputs.digest || needs.build-and-push.outputs.digest }}
           RELEASE_SHA: ${{ github.sha }}
+          IMAGE_REVISION: ${{ needs.release-source.outputs.revision || github.sha }}
         with:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
-          envs: GHCR_TOKEN,GITHUB_ACTOR,AUTH_SECRET,MOBILE_AUTH_SECRET,GEMINI_API_KEY,POS_APP_IMAGE,RELEASE_SHA
+          envs: GHCR_TOKEN,GITHUB_ACTOR,AUTH_SECRET,MOBILE_AUTH_SECRET,GEMINI_API_KEY,POS_APP_IMAGE,RELEASE_SHA,IMAGE_REVISION
           script_stop: true
           script: |
             set -e
@@ -212,4 +284,6 @@ jobs:
             docker compose up -d --no-build --no-deps pos-app
             docker exec pos-app node node_modules/prisma/build/index.js migrate deploy
             timeout 60 bash -c 'until curl --fail --silent --output /dev/null http://127.0.0.1:3002/login; do sleep 2; done'
-            test "$(docker inspect pos-app --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$RELEASE_SHA"
+            test "$(docker inspect pos-app --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$IMAGE_REVISION"
+            test "$(docker inspect pos-app --format '{{.Config.Image}}')" = "$POS_APP_IMAGE"
+            printf 'Deployed release %s using verified image revision %s\n' "$RELEASE_SHA" "$IMAGE_REVISION"
