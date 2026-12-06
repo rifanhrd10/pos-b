@@ -737,6 +737,13 @@ export const API_ENDPOINTS: ApiEndpointDoc[] = [
     title: "Validasi Kode Voucher / Promo (Android)",
     summary: "Memvalidasi kode voucher atau promoId terhadap subtotal/items keranjang dan mengembalikan nominal potongan diskon resmi.",
     auth: "bearer",
+    contentType: "application/json",
+    bodyFields: [
+      { name: "code", type: "string", required: false, defaultValue: "WEEKEND10", description: "Kode voucher (wajib salah satu: code atau promoId)" },
+      { name: "promoId", type: "string", required: false, description: "ID promo yang dipilih dari daftar promo" },
+      { name: "subtotal", type: "number", required: true, defaultValue: "75000", description: "Subtotal keranjang sebelum diskon" },
+      { name: "items", type: "JSON array", required: false, defaultValue: "[{\"productId\":\"prd_01\",\"quantity\":2}]", description: "Daftar item [{productId, quantity}] (wajib untuk promo BUNDLE)" },
+    ],
     requestExample: JSON.stringify(
       {
         code: "WEEKEND10",
@@ -805,6 +812,13 @@ export const API_ENDPOINTS: ApiEndpointDoc[] = [
     title: "Tambah Pelanggan Baru dari Kasir (Android)",
     summary: "Menambahkan pelanggan baru dari layar kasir Android (otomatis mencatat syncChange).",
     auth: "bearer",
+    contentType: "application/json",
+    bodyFields: [
+      { name: "name", type: "string", required: true, description: "Nama pelanggan (minimal 2 karakter)" },
+      { name: "phone", type: "string", required: false, description: "Nomor HP/WhatsApp (unik per toko)" },
+      { name: "email", type: "string", required: false, description: "Email pelanggan (opsional)" },
+      { name: "notes", type: "string", required: false, description: "Catatan preferensi pelanggan (opsional)" },
+    ],
     requestExample: JSON.stringify(
       {
         name: "Rina Wijaya",
@@ -822,6 +836,42 @@ export const API_ENDPOINTS: ApiEndpointDoc[] = [
         body: JSON.stringify(
           {
             customer: { id: "cust_02", name: "Rina Wijaya", phone: "081299988877" },
+            serverTime: 1764911750000,
+          },
+          null,
+          2,
+        ),
+      },
+    ],
+  },
+  {
+    id: "v1-kasir-payment-methods",
+    group: "sync",
+    method: "GET",
+    path: "/api/v1/kasir/payment-methods",
+    title: "Metode Pembayaran & Gambar QRIS Statis (Android)",
+    summary: "Mengambil metode pembayaran aktif beserta URL lengkap gambar QRIS Statis yang di-upload dari Admin Panel.",
+    auth: "bearer",
+    queryParams: [
+      { name: "includeDisabled", type: "boolean", required: false, defaultValue: "false", description: "Set 'true' untuk menyertakan metode pembayaran yang nonaktif" },
+    ],
+    responses: [
+      {
+        status: 200,
+        label: "Daftar Metode Pembayaran & QRIS Statis",
+        body: JSON.stringify(
+          {
+            paymentMethods: [
+              { id: "pm_cash", type: "CASH", name: "Tunai", isEnabled: true, qrisImage: null, qrisImageUrl: null },
+              { id: "pm_qris", type: "QRIS_STATIC", name: "QRIS Statis", isEnabled: true, qrisImage: "/uploads/qris.png", qrisImageUrl: "https://pos.bayaro.id/uploads/qris.png", qrisNote: "Scan lalu klik lunas" },
+            ],
+            qrisStatic: {
+              id: "pm_qris",
+              name: "QRIS Statis",
+              qrisImage: "/uploads/qris.png",
+              qrisImageUrl: "https://pos.bayaro.id/uploads/qris.png",
+              qrisNote: "Scan lalu klik lunas",
+            },
             serverTime: 1764911750000,
           },
           null,
@@ -897,6 +947,17 @@ export const API_ENDPOINTS: ApiEndpointDoc[] = [
     title: "Simpan / Update Pesanan Tertahan / Open Bill (Android)",
     summary: "Membuat atau memperbarui pesanan DRAFT (Dine-In/Takeaway, item, varian, topping, pelanggan, promo) sekaligus menghitung subtotal/pajak/service/diskon resmi di server.",
     auth: "bearer",
+    contentType: "application/json",
+    bodyFields: [
+      { name: "orderId", type: "string", required: false, description: "Isi jika mengupdate draft order yang sudah ada" },
+      { name: "outletId", type: "string", required: false, description: "ID outlet (default outlet aktif perangkat)" },
+      { name: "tableId", type: "string", required: false, description: "ID meja (wajib null jika TAKEAWAY)" },
+      { name: "orderType", type: "DINE_IN | TAKEAWAY", required: false, defaultValue: "DINE_IN", description: "Tipe pesanan" },
+      { name: "customerId", type: "string", required: false, description: "Opsional ID pelanggan" },
+      { name: "promoId", type: "string", required: false, description: "Opsional ID promo" },
+      { name: "promoCode", type: "string", required: false, description: "Opsional kode voucher promo" },
+      { name: "items", type: "JSON array", required: true, defaultValue: "[{\"productId\":\"prd_01\",\"quantity\":1}]", description: "Array item pesanan [{productId, variantId?, variantSelections?, toppingIds?, quantity, notes?}]" },
+    ],
     requestExample: JSON.stringify(
       {
         outletId: "out_01",
@@ -934,6 +995,9 @@ export const API_ENDPOINTS: ApiEndpointDoc[] = [
     title: "Ambil Detail Order (Draft atau Lunas) (Android)",
     summary: "Mengambil detail lengkap order (untuk lanjut edit open bill maupun lihat transaksi lunas).",
     auth: "bearer",
+    pathParams: [
+      { name: "id", type: "string", required: true, description: "ID order (draft atau lunas)" },
+    ],
     responses: [
       {
         status: 200,
@@ -950,6 +1014,9 @@ export const API_ENDPOINTS: ApiEndpointDoc[] = [
     title: "Batalkan Pesanan Tertahan / Draft (Android)",
     summary: "Menghapus pesanan DRAFT yang belum dibayar dan mengembalikan kuota promo bila ada.",
     auth: "bearer",
+    pathParams: [
+      { name: "id", type: "string", required: true, description: "ID draft order yang akan dibatalkan" },
+    ],
     responses: [
       {
         status: 200,
@@ -966,6 +1033,14 @@ export const API_ENDPOINTS: ApiEndpointDoc[] = [
     title: "Buat Pembayaran QRIS Dinamis / Statis (Android)",
     summary: "Membuat tagihan QRIS (via gateway Midtrans/Xendit jika aktif, atau QRIS Statis) untuk orderId yang ada atau langsung dari payload draft.",
     auth: "bearer",
+    contentType: "application/json",
+    bodyFields: [
+      { name: "orderId", type: "string", required: false, description: "ID draft order yang sudah dibuat (atau kirim object 'draft')" },
+      { name: "paymentMethodId", type: "string", required: false, description: "Opsional ID metode QRIS spesifik (Statis / Dinamis)" },
+      { name: "referenceNo", type: "string", required: false, description: "Opsional nomor referensi / catatan pembayaran" },
+      { name: "outletId", type: "string", required: false, description: "Opsional ID outlet" },
+      { name: "draft", type: "JSON object", required: false, description: "Opsional payload {orderType, tableId?, items:[...]} jika order belum disimpan sebelumnya" },
+    ],
     requestExample: JSON.stringify(
       {
         orderId: "ord_draft_01",
@@ -1005,6 +1080,9 @@ export const API_ENDPOINTS: ApiEndpointDoc[] = [
     title: "Cek Status Pembayaran QRIS (Android)",
     summary: "Polling status pembayaran QRIS (PENDING / PAID / FAILED / EXPIRED).",
     auth: "bearer",
+    pathParams: [
+      { name: "id", type: "string", required: true, description: "ID payment (paymentId)" },
+    ],
     responses: [
       {
         status: 200,
@@ -1032,6 +1110,9 @@ export const API_ENDPOINTS: ApiEndpointDoc[] = [
     title: "Konfirmasi Lunas QRIS Statis / Manual (Android)",
     summary: "Menandai pembayaran QRIS PENDING menjadi PAID, memotong stok terlacak, dan mengembalikan data struk lengkap.",
     auth: "bearer",
+    pathParams: [
+      { name: "id", type: "string", required: true, description: "ID payment (paymentId) yang masih PENDING" },
+    ],
     responses: [
       {
         status: 200,
@@ -1378,6 +1459,9 @@ export const API_ENDPOINTS: ApiEndpointDoc[] = [
     title: "Detail & Struk Transaksi Kasir (Android)",
     summary: "Mengambil detail lengkap satu transaksi (item, varian, topping, promo, pembayaran) beserta pengaturan header/footer struk untuk reprint di Android.",
     auth: "bearer",
+    pathParams: [
+      { name: "id", type: "string", required: true, description: "ID transaksi / order" },
+    ],
     responses: [
       {
         status: 200,
