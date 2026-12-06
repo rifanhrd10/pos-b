@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
+import { resolvePreviewImageUrl } from "@/lib/image-url";
 import { MobileApiError } from "@/lib/mobile-api";
 import { type MobileAuthContext, requireOutlet } from "@/lib/mobile-auth";
 import { getMobileOrderHistoryDetail } from "@/lib/mobile-history";
@@ -771,6 +772,7 @@ export async function createMobileQrisCharge(
   }
 
   // Static QRIS (pending confirmation)
+  const resolvedStaticQrUrl = resolvePreviewImageUrl(paymentMethod.qrisImage);
   const payment = await prisma.payment.upsert({
     where: { orderId: order.id },
     update: {
@@ -782,7 +784,7 @@ export async function createMobileQrisCharge(
       referenceNo: input.referenceNo ?? null,
       status: "PENDING",
       externalId: null,
-      qrUrl: paymentMethod.qrisImage ?? null,
+      qrUrl: resolvedStaticQrUrl,
     },
     create: {
       orderId: order.id,
@@ -793,7 +795,7 @@ export async function createMobileQrisCharge(
       totalAmount: order.totalAmount,
       referenceNo: input.referenceNo ?? null,
       status: "PENDING",
-      qrUrl: paymentMethod.qrisImage ?? null,
+      qrUrl: resolvedStaticQrUrl,
     },
   });
 
