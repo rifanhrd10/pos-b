@@ -1,5 +1,5 @@
 import { createHash } from "crypto";
-import { jwtVerify, SignJWT } from "jose";
+import { SignJWT } from "jose";
 import { prisma } from "@/lib/prisma";
 import { MobileApiError } from "@/lib/mobile-api";
 import { evaluateSubscription } from "@/lib/mobile-subscription-policy";
@@ -100,39 +100,6 @@ async function signOfflineLicense(input: {
     .setIssuedAt()
     .setExpirationTime(Math.floor(expiration / 1000))
     .sign(signingKey());
-}
-
-export async function verifyOfflineLicense(input: {
-  token: string;
-  businessId: string;
-  sessionId: string;
-  deviceId: string;
-  clientCreatedAt: number;
-}) {
-  let payload;
-  try {
-    ({ payload } = await jwtVerify(input.token, signingKey(), {
-      issuer: ISSUER,
-      audience: AUDIENCE,
-      currentDate: new Date(input.clientCreatedAt),
-    }));
-  } catch {
-    throw new MobileApiError(402, "OFFLINE_LICENSE_INVALID", "Lisensi offline tidak valid untuk waktu transaksi");
-  }
-
-  const issuedAt = (payload.iat ?? 0) * 1000;
-  const offlineValidUntil =
-    typeof payload.offlineValidUntil === "number" ? payload.offlineValidUntil : 0;
-  const allowedStatus = ["active", "trial", "grace"].includes(String(payload.status));
-  if (
-    payload.businessId !== input.businessId ||
-    payload.deviceId !== input.deviceId ||
-    input.clientCreatedAt < issuedAt ||
-    input.clientCreatedAt > offlineValidUntil ||
-    !allowedStatus
-  ) {
-    throw new MobileApiError(402, "SUBSCRIPTION_EXPIRED", "Subscription tidak aktif pada saat transaksi dibuat");
-  }
 }
 
 export function assertEntitlementAllowsSale(entitlement: Entitlement) {
