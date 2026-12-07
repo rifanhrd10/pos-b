@@ -77,6 +77,8 @@ flowchart TD
 
 Implementasi terkait dapat ditelusuri di [`src/actions`](src/actions), [`src/lib/auth.ts`](src/lib/auth.ts), [`src/lib/permissions.ts`](src/lib/permissions.ts), dan [`src/app/api`](src/app/api).
 
+Sinkronisasi transaksi mobile memeriksa langganan toko dari sesi login yang terverifikasi saat kiriman diterima. Toko berstatus aktif, trial, atau grace dapat mengirim antrean lama tanpa bergantung pada waktu penerbitan lisensi offline. Kiriman yang sebelumnya ditolak karena lisensi dapat dicoba ulang dengan mutation ID yang sama; validasi outlet, perangkat, item, dan nominal tetap berlaku. Respons diterima hanya diberikan setelah transaksi tersimpan.
+
 ## Teknologi
 
 | Bagian | Teknologi |
