@@ -6,6 +6,7 @@ import { KpiCard } from "@/components/shared/kpi-card";
 import { formatRp, formatDate } from "@/lib/format";
 import { Clock, User, Store, TrendingUp, TrendingDown, Minus } from "lucide-react";
 import Link from "next/link";
+import { CancelTransactionButton } from "@/components/shared/cancel-transaction-modal";
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -35,25 +36,40 @@ export default async function ShiftDetailPage({ params }: PageProps) {
 
   const { id } = await params;
 
-  const shift = await prisma.cashierSession.findUnique({
-    where: { id },
-    include: {
-      employee: { select: { name: true } },
-      outlet: { select: { name: true } },
-      orders: {
-        where: { status: "PAID" },
-        include: {
-          items: { include: { toppings: true } },
-          payment: true,
+  const [shift, currentEmployee] = await Promise.all([
+    prisma.cashierSession.findUnique({
+      where: { id },
+      include: {
+        employee: { select: { name: true } },
+        outlet: { select: { name: true } },
+        orders: {
+          where: { status: { in: ["PAID", "VOID", "CANCELLED"] } },
+          include: {
+            items: { include: { toppings: true } },
+            payment: true,
+          },
+          orderBy: [{ paidAt: "desc" }, { createdAt: "desc" }],
         },
-        orderBy: { paidAt: "desc" },
       },
-    },
-  });
+    }),
+    prisma.employee.findFirst({
+      where: { userId: session.user.id, businessId: ctx.businessId, isActive: true },
+      include: { role: { select: { name: true, permissions: true } } },
+    }),
+  ]);
 
   if (!shift || shift.businessId !== ctx.businessId) notFound();
 
-  const paidOrders = shift.orders;
+  const roleName = currentEmployee?.role?.name?.toLowerCase() ?? "";
+  const permissions = (currentEmployee?.role?.permissions as string[]) ?? [];
+  const canVoid =
+    ctx.isBusinessOwner ||
+    roleName === "owner" ||
+    roleName === "admin" ||
+    permissions.includes("pos.void");
+
+  const allShiftOrders = shift.orders;
+  const paidOrders = allShiftOrders.filter((o) => o.status === "PAID");
   const totalRevenue = paidOrders.reduce((sum, o) => sum + o.totalAmount, 0);
 
   let cashSales = 0;
@@ -211,9 +227,13 @@ export default async function ShiftDetailPage({ params }: PageProps) {
 
       {/* Orders table */}
       <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-        <div className="px-6 py-4 border-b border-slate-100">
+        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between gap-2">
           <h2 className="font-semibold text-slate-800">
-            Daftar Transaksi ({paidOrders.length})
+            Daftar Transaksi ({paidOrders.length} Lunas
+            {allShiftOrders.length > paidOrders.length
+              ? ` · ${allShiftOrders.length - paidOrders.length} Dibatalkan`
+              : ""}
+            )
           </h2>
         </div>
         <div className="overflow-x-auto">
@@ -232,70 +252,125 @@ export default async function ShiftDetailPage({ params }: PageProps) {
                 <th className="text-center px-4 py-3 text-slate-500 font-medium">
                   Metode
                 </th>
+                <th className="text-center px-4 py-3 text-slate-500 font-medium">
+                  Status
+                </th>
                 <th className="text-right px-4 py-3 text-slate-500 font-medium">
                   Waktu
                 </th>
+                {canVoid && (
+                  <th className="text-right px-4 py-3 text-slate-500 font-medium">
+                    Aksi
+                  </th>
+                )}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {paidOrders.length === 0 ? (
+              {allShiftOrders.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={5}
+                    colSpan={canVoid ? 7 : 6}
                     className="px-4 py-8 text-center text-slate-400"
                   >
                     Belum ada transaksi
                   </td>
                 </tr>
               ) : (
-                paidOrders.map((order) => (
-                  <tr
-                    key={order.id}
-                    className="hover:bg-slate-50/50 transition-colors"
-                  >
-                    <td className="px-4 py-3 font-medium text-slate-800 whitespace-nowrap">
-                      #{order.orderNumber}
-                    </td>
-                    <td className="px-4 py-3 text-slate-600">
-                      <div className="flex flex-wrap gap-1">
-                        {order.items.slice(0, 3).map((item) => (
+                allShiftOrders.map((order) => {
+                  const isVoid = order.status === "VOID" || order.status === "CANCELLED";
+                  const itemCount = order.items.reduce((sum, i) => sum + i.quantity, 0);
+                  return (
+                    <tr
+                      key={order.id}
+                      className={`transition-colors ${
+                        isVoid ? "bg-rose-50/30 hover:bg-rose-50/50" : "hover:bg-slate-50/50"
+                      }`}
+                    >
+                      <td className="px-4 py-3 font-medium whitespace-nowrap">
+                        <span className={isVoid ? "text-slate-400 line-through" : "text-slate-800"}>
+                          #{order.orderNumber}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-slate-600">
+                        <div className="flex flex-wrap gap-1">
+                          {order.items.slice(0, 3).map((item) => (
+                            <span
+                              key={item.id}
+                              className="inline-block bg-slate-100 text-slate-600 text-xs px-2 py-0.5 rounded"
+                            >
+                              {item.quantity}x {item.name}
+                            </span>
+                          ))}
+                          {order.items.length > 3 && (
+                            <span className="inline-block bg-slate-100 text-slate-500 text-xs px-2 py-0.5 rounded">
+                              +{order.items.length - 3} lagi
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-right font-medium whitespace-nowrap">
+                        <span className={isVoid ? "text-slate-400 line-through" : "text-slate-700"}>
+                          {formatRp(order.totalAmount)}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-center whitespace-nowrap">
+                        {order.payment && (
                           <span
-                            key={item.id}
-                            className="inline-block bg-slate-100 text-slate-600 text-xs px-2 py-0.5 rounded"
+                            className={`inline-block px-2 py-1 rounded-full text-xs font-medium ${
+                              order.payment.method.toUpperCase() === "CASH"
+                                ? "bg-emerald-100 text-emerald-700"
+                                : isQris(order.payment.method.toUpperCase())
+                                ? "bg-purple-100 text-purple-700"
+                                : "bg-blue-100 text-blue-700"
+                            }`}
                           >
-                            {item.quantity}x {item.name}
-                          </span>
-                        ))}
-                        {order.items.length > 3 && (
-                          <span className="inline-block bg-slate-100 text-slate-500 text-xs px-2 py-0.5 rounded">
-                            +{order.items.length - 3} lagi
+                            {order.payment.method}
                           </span>
                         )}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 text-right text-slate-700 font-medium whitespace-nowrap">
-                      {formatRp(order.totalAmount)}
-                    </td>
-                    <td className="px-4 py-3 text-center whitespace-nowrap">
-                      {order.payment && (
-                        <span
-                          className={`inline-block px-2 py-1 rounded-full text-xs font-medium ${
-                            order.payment.method.toUpperCase() === "CASH"
-                              ? "bg-emerald-100 text-emerald-700"
-                              : isQris(order.payment.method.toUpperCase())
-                              ? "bg-purple-100 text-purple-700"
-                              : "bg-blue-100 text-blue-700"
-                          }`}
-                        >
-                          {order.payment.method}
-                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-center">
+                        {isVoid ? (
+                          <div className="space-y-0.5">
+                            <span className="inline-block px-2 py-0.5 rounded-full text-xs font-semibold bg-rose-100 text-rose-700">
+                              Dibatalkan
+                            </span>
+                            {order.voidReason && (
+                              <div className="text-[11px] text-rose-600 italic max-w-[160px] mx-auto truncate" title={order.voidReason}>
+                                {order.voidReason}
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="inline-block px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-700">
+                            Lunas
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-right text-slate-500 whitespace-nowrap">
+                        {order.paidAt ? formatTime(order.paidAt) : formatTime(order.createdAt)}
+                      </td>
+                      {canVoid && (
+                        <td className="px-4 py-3 text-right whitespace-nowrap">
+                          {isVoid ? (
+                            <span className="text-xs text-slate-400">—</span>
+                          ) : (
+                            <CancelTransactionButton
+                              compact
+                              order={{
+                                id: order.id,
+                                orderNumber: order.orderNumber,
+                                totalAmount: order.totalAmount,
+                                cashierName: shift.employee.name,
+                                method: order.payment?.method ?? "—",
+                                itemCount,
+                              }}
+                            />
+                          )}
+                        </td>
                       )}
-                    </td>
-                    <td className="px-4 py-3 text-right text-slate-500 whitespace-nowrap">
-                      {order.paidAt ? formatTime(order.paidAt) : "-"}
-                    </td>
-                  </tr>
-                ))
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>

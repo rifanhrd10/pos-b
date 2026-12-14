@@ -1026,6 +1026,42 @@ export const API_ENDPOINTS: ApiEndpointDoc[] = [
     ],
   },
   {
+    id: "v1-kasir-orders-void",
+    group: "sync",
+    method: "POST",
+    path: "/api/v1/kasir/orders/{id}/void",
+    title: "Batalkan / Void Transaksi Lunas (Android)",
+    summary: "Membatalkan (VOID) transaksi yang sudah PAID atau aktif (khusus Owner/Admin/role berizin pos.void), sekaligus memulihkan stok terlacak, kuota promo, dan omset.",
+    auth: "bearer",
+    contentType: "application/json",
+    pathParams: [
+      { name: "id", type: "string", required: true, description: "ID transaksi / order yang akan di-void" },
+    ],
+    bodyFields: [
+      { name: "reason", type: "string", required: true, defaultValue: "Salah input menu", description: "Alasan pembatalan transaksi (minimal 3 karakter)" },
+    ],
+    requestExample: JSON.stringify({ reason: "Salah input menu" }, null, 2),
+    responses: [
+      {
+        status: 200,
+        label: "Transaksi Dibatalkan (VOID)",
+        body: JSON.stringify(
+          {
+            id: "ord_01",
+            orderNumber: "TRX-20261214-0001",
+            status: "VOID",
+            voidReason: "Salah input menu",
+            restoredStockQty: 2,
+            totalAmount: 55000,
+            serverTime: 1764911750000,
+          },
+          null,
+          2,
+        ),
+      },
+    ],
+  },
+  {
     id: "v1-kasir-payments-qris",
     group: "sync",
     method: "POST",
