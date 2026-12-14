@@ -40,6 +40,7 @@ export type NavSection = {
 export const navItems: NavItem[] = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard, permission: "dashboard.view" },
   { href: "/pos", label: "POS Kasir", icon: Store, permission: "pos.access" },
+  { href: "/reports/sales/transactions", label: "Riwayat Transaksi", icon: ReceiptText, permission: "reports.view" },
   { href: "/shifts", label: "Shift Kasir", icon: Clock, permission: "pos.close_shift" },
   { href: "/expenses", label: "Pengeluaran Harian", icon: Receipt, permission: "pos.access" },
   { href: "/products", label: "Daftar Produk", icon: LayoutGrid, permission: "products.view" },
@@ -77,7 +78,7 @@ export const navSections: NavSection[] = [
   {
     label: "POS Kasir",
     description: "Transaksi dan shift kasir.",
-    items: ["/pos", "/shifts", "/expenses"],
+    items: ["/pos", "/reports/sales/transactions", "/shifts", "/expenses"],
   },
   {
     label: "Produk",

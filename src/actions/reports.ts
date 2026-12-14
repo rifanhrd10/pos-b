@@ -446,15 +446,37 @@ export async function getSalesTransactionsReport(
   businessId: string,
   startDate: Date,
   endDate: Date,
-  options: { outletId?: string; method?: string; cashierId?: string; search?: string; page?: number; pageSize?: number } = {}
+  options: {
+    outletId?: string;
+    allowedOutletIds?: string[];
+    method?: string;
+    cashierId?: string;
+    status?: "ALL" | "PAID" | "VOID";
+    search?: string;
+    page?: number;
+    pageSize?: number;
+  } = {}
 ) {
   const page = Math.max(1, options.page ?? 1)
   const pageSize = Math.min(100, Math.max(1, options.pageSize ?? 25))
-  const where = {
+  const statusFilter = options.status ?? "ALL"
+
+  const outletWhere = options.outletId
+    ? { outletId: options.outletId }
+    : options.allowedOutletIds && options.allowedOutletIds.length > 0
+      ? { outletId: { in: options.allowedOutletIds } }
+      : {}
+
+  const methodWhere = options.method
+    ? options.method === "QRIS"
+      ? { payment: { method: { in: ["QRIS", "QRIS_STATIC", "QRIS_DYNAMIC"] } } }
+      : { payment: { method: options.method } }
+    : {}
+
+  const baseWhere = {
     businessId,
-    status: "PAID" as const,
     createdAt: { gte: startDate, lte: endDate },
-    ...(options.outletId ? { outletId: options.outletId } : {}),
+    ...outletWhere,
     ...(options.cashierId ? { employeeId: options.cashierId } : {}),
     ...(options.search
       ? {
@@ -462,16 +484,29 @@ export async function getSalesTransactionsReport(
             { orderNumber: { contains: options.search, mode: "insensitive" as const } },
             { customerName: { contains: options.search, mode: "insensitive" as const } },
             { customer: { name: { contains: options.search, mode: "insensitive" as const } } },
+            { employee: { name: { contains: options.search, mode: "insensitive" as const } } },
           ],
         }
       : {}),
-    ...(options.method ? { payment: { method: options.method } } : {}),
+    ...methodWhere,
   }
 
-  const [orders, total] = await Promise.all([
+  const where = {
+    ...baseWhere,
+    status:
+      statusFilter === "PAID"
+        ? ("PAID" as const)
+        : statusFilter === "VOID"
+          ? { in: ["VOID" as const, "CANCELLED" as const] }
+          : { in: ["PAID" as const, "VOID" as const, "CANCELLED" as const] },
+  }
+
+  const [orders, total, paidAgg, voidAgg] = await Promise.all([
     prisma.order.findMany({
       where,
       include: {
+        outlet: { select: { id: true, name: true } },
+        table: { select: { name: true } },
         employee: { select: { id: true, name: true } },
         customer: { select: { name: true } },
         payment: { select: { method: true, status: true } },
@@ -493,14 +528,29 @@ export async function getSalesTransactionsReport(
       take: pageSize,
     }),
     prisma.order.count({ where }),
+    prisma.order.aggregate({
+      where: { ...baseWhere, status: "PAID" },
+      _count: { id: true },
+      _sum: { totalAmount: true },
+    }),
+    prisma.order.aggregate({
+      where: { ...baseWhere, status: { in: ["VOID", "CANCELLED"] } },
+      _count: { id: true },
+      _sum: { totalAmount: true },
+    }),
   ])
 
   return {
     orders: orders.map((order) => ({
       id: order.id,
       orderNumber: order.orderNumber,
-      createdAt: order.createdAt,
-      paidAt: order.paidAt,
+      status: order.status,
+      voidReason: order.voidReason,
+      orderType: order.orderType,
+      outletName: order.outlet.name,
+      tableName: order.table?.name ?? null,
+      createdAt: order.createdAt.toISOString(),
+      paidAt: order.paidAt ? order.paidAt.toISOString() : null,
       cashierName: order.employee.name,
       customerName: order.customer?.name ?? order.customerName ?? "Umum",
       subtotal: order.subtotal,
@@ -509,10 +559,16 @@ export async function getSalesTransactionsReport(
       serviceAmount: order.serviceAmount,
       totalAmount: order.totalAmount,
       method: order.payment?.method ?? "—",
-      paymentStatus: order.payment?.status ?? "PAID",
+      paymentStatus: order.payment?.status ?? (order.status === "PAID" ? "PAID" : "FAILED"),
       items: order.items,
       itemCount: order.items.reduce((sum, item) => sum + item.quantity, 0),
     })),
+    summary: {
+      paidCount: paidAgg._count.id,
+      paidRevenue: Math.round(paidAgg._sum.totalAmount ?? 0),
+      voidCount: voidAgg._count.id,
+      voidAmount: Math.round(voidAgg._sum.totalAmount ?? 0),
+    },
     total,
     page,
     pageSize,
